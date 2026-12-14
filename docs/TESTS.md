@@ -28,7 +28,7 @@ Where tests ran (2026-12-14):
 | T17 | PASS (JVM, arithmetic) | `t17_overflowSafeSums`; copy loop uses `Long` | Real file > 4 GiB NOT RUN. |
 | T18 | PASS (JVM, guard) | `t18_zipGuard` | End-to-end extraction on device NOT RUN. |
 | T19 | PASS (JVM, planner) | `t19_renameCyclesCaseAndDuplicates` | Failure midway with rollback on device NOT RUN. |
-| T20 | NOT RUN | Phone screenshots in English and Arabic (RTL) from the emulator. | Rotation, two-pane/tablet, 200% font, TalkBack NOT RUN. |
+| T20 | PARTIAL PASS | Emulator (API 34): `PaneTest` checks two panes appear only on a ≥840dp window with the option on, each pane keeps its own folder and Back history, the quick switch goes to the last folder, and both panes survive activity recreation (rotation). Screenshots of the quick switch and of two panes in English and Arabic. | 200% font, TalkBack, external keyboard and a real tablet NOT RUN. |
 | T21 | NOT RUN | — | Needs a device session. |
 | T22 | NOT RUN | Database is at schema version 1; no earlier release exists. | Needs two signed builds with the same key. |
 | T23 | PASS (CI) | Merged-manifest check on every push: no INTERNET/QUERY_ALL_PACKAGES/REQUEST_INSTALL_PACKAGES/accessibility; scoped without MANAGE_EXTERNAL_STORAGE. App writes no logs; backups excluded. | — |

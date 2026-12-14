@@ -310,9 +310,10 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
             )
             val target = st.switchTarget
             if (st.crumbs.size > 1 || target != null) Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // The quick switch stays put; the path beside it scrolls so the current folder is always in view.
                 if (target != null) {
                     val name = target.label ?: stringResource(if (target.ref == null) R.string.places else R.string.previous_folder)
                     val desc = stringResource(R.string.switch_to, name)
@@ -320,13 +321,19 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
                         onClick = { onActivate(); vm.switchBack() },
                         label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Filled.SwapHoriz, null) },
-                        modifier = Modifier.widthIn(max = 180.dp).semantics { contentDescription = desc },
+                        modifier = Modifier.widthIn(max = 160.dp).semantics { contentDescription = desc },
                     )
                     if (st.crumbs.size > 1) VerticalDivider(Modifier.height(24.dp).padding(horizontal = 8.dp))
                 }
-                if (st.crumbs.size > 1) st.crumbs.forEachIndexed { i, (ref, label) ->
-                    if (i > 0) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton({ vm.open(ref) }, enabled = i < st.crumbs.lastIndex) { Text(label, maxLines = 1) }
+                if (st.crumbs.size > 1) {
+                    val crumbScroll = rememberScrollState()
+                    LaunchedEffect(st.crumbs, crumbScroll.maxValue) { crumbScroll.scrollTo(crumbScroll.maxValue) }
+                    Row(Modifier.weight(1f).horizontalScroll(crumbScroll), verticalAlignment = Alignment.CenterVertically) {
+                        st.crumbs.forEachIndexed { i, (ref, label) ->
+                            if (i > 0) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton({ vm.open(ref) }, enabled = i < st.crumbs.lastIndex) { Text(label, maxLines = 1) }
+                        }
+                    }
                 }
             }
         }
