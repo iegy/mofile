@@ -99,6 +99,7 @@ fun SettingsScreen() {
             SectionTitle(stringResource(R.string.set_browsing))
             Toggle(stringResource(R.string.show_hidden), null, p.showHidden) { v -> c.settings.update { it.copy(showHidden = v) } }
             Toggle(stringResource(R.string.folders_first), null, p.foldersFirst) { v -> c.settings.update { it.copy(foldersFirst = v) } }
+            Toggle(stringResource(R.string.set_two_panes), stringResource(R.string.set_two_panes_desc), p.twoPane) { v -> c.settings.update { it.copy(twoPane = v) } }
             Toggle(stringResource(R.string.set_show_recent), stringResource(R.string.set_show_recent_desc), p.showRecent) { v -> c.settings.update { it.copy(showRecent = v) } }
             Toggle(stringResource(R.string.verify_full), stringResource(R.string.verify_full_desc), p.verifyFull) { v -> c.settings.update { it.copy(verifyFull = v) } }
 

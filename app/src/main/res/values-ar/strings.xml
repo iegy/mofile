@@ -338,6 +338,15 @@
     <string name="set_clear_index">مسح فهرس البحث</string>
     <string name="set_clear_index_desc">يُعاد بناؤه من الأماكن المسموحة</string>
     <string name="set_clear_filters">مسح الفلاتر المحفوظة</string>
+    <string name="places">الأماكن</string>
+    <string name="previous_folder">المجلد السابق</string>
+    <string name="switch_to">التبديل إلى %1$s</string>
+    <string name="pane_active">اللوحة النشطة</string>
+    <string name="pane_inactive">اللوحة الأخرى، المسها لاستخدامها</string>
+    <string name="two_panes">لوحتان</string>
+    <string name="one_pane">لوحة واحدة</string>
+    <string name="set_two_panes">لوحتان على الشاشات العريضة</string>
+    <string name="set_two_panes_desc">التابلت والهواتف المفرودة والنوافذ الكبيرة من عرض 840dp. لكل لوحة مجلدها وسجلها الخاص.</string>
     <string name="set_clear_ops">مسح سجل العمليات المنتهية</string>
     <string name="set_image_cache">ذاكرة المصغرات: %d ميجابايت</string>
     <string name="set_image_cache_note">يُطبق بالكامل بعد إعادة تشغيل التطبيق.</string>

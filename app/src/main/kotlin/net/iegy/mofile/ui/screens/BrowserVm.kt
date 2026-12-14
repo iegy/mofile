@@ -17,6 +17,7 @@ import net.iegy.mofile.core.model.NodeRef
 import net.iegy.mofile.core.model.Source
 import net.iegy.mofile.core.naming.FileNames
 import net.iegy.mofile.core.naming.NaturalOrder
+import net.iegy.mofile.core.nav.PaneHistory
 import net.iegy.mofile.data.Prefs
 import net.iegy.mofile.data.SortBy
 import net.iegy.mofile.storage.engine.TrashManager
@@ -30,7 +31,12 @@ data class BrowserState(
     val crumbs: List<Pair<NodeRef, String>> = emptyList(),
     val selection: Set<String> = emptySet(),
     val anchor: String? = null,
+    /** The most recent other folder visited in this pane, for the quick switch button. */
+    val switchTarget: Visit? = null,
 )
+
+/** A folder this pane showed earlier. [ref] null means the places list. */
+data class Visit(val ref: NodeRef?, val label: String?)
 
 /** One browser pane (two exist on wide screens). Keeps location, selection and scroll per folder. */
 class BrowserVm(app: Application) : AndroidViewModel(app) {
@@ -39,13 +45,41 @@ class BrowserVm(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<BrowserState> = _state.asStateFlow()
     private val scroll = HashMap<String, Pair<Int, Int>>()
     private var loadJob: Job? = null
+    /** This pane's own browsing history (independent of the other pane). Capped so it cannot grow without end. */
+    private val history = PaneHistory<Visit>(MAX_HISTORY) { a, b -> a.ref == b.ref }
 
     fun savedScroll(ref: NodeRef?): Pair<Int, Int> = scroll[ref?.key() ?: "places"] ?: (0 to 0)
     fun saveScroll(ref: NodeRef?, index: Int, offset: Int) { scroll[ref?.key() ?: "places"] = index to offset }
 
-    fun open(ref: NodeRef?) {
-        _state.update { it.copy(location = ref, selection = emptySet(), anchor = null, error = null, entries = if (it.location == ref) it.entries else emptyList()) }
+    /** Opens [ref] and remembers the current folder in this pane's history. */
+    fun open(ref: NodeRef?) = go(ref, record = true)
+
+    private fun go(ref: NodeRef?, record: Boolean) {
+        val cur = _state.value
+        // Label only when the crumbs already belong to this folder (they lag while a folder loads).
+        val leaving = Visit(cur.location, cur.crumbs.lastOrNull()?.takeIf { it.first == cur.location }?.second)
+        history.moved(leaving, Visit(ref, null), push = record)
+        _state.update {
+            it.copy(
+                location = ref, selection = emptySet(), anchor = null, error = null,
+                entries = if (it.location == ref) it.entries else emptyList(),
+                switchTarget = history.previous,
+            )
+        }
         reload()
+    }
+
+    /** Back: the previous folder of this pane, else the parent. Returns false when there is nowhere to go. */
+    fun back(): Boolean {
+        val v = history.popBack(Visit(_state.value.location, null)) ?: return up(record = false)
+        go(v.ref, record = false)
+        return true
+    }
+
+    /** Quick switch between the last two folders of this pane. */
+    fun switchBack() {
+        val t = _state.value.switchTarget ?: return
+        open(t.ref)
     }
 
     fun reload() {
@@ -67,11 +101,14 @@ class BrowserVm(app: Application) : AndroidViewModel(app) {
     }
 
     /** Goes to the parent folder, or to the places list from a source root. Returns false when already at places. */
-    fun up(): Boolean {
+    fun up(): Boolean = up(record = true)
+
+    /** Back falls through to the parent without recording, so repeated Back always ends at the places list. */
+    private fun up(record: Boolean): Boolean {
         val s = _state.value
         if (s.location == null) return false
         val parent = s.crumbs.dropLast(1).lastOrNull()?.first
-        open(parent)
+        go(parent, record)
         return true
     }
 
@@ -98,6 +135,7 @@ class BrowserVm(app: Application) : AndroidViewModel(app) {
     fun selected(p: Prefs): List<Entry> = visible(p).filter { it.ref.key() in _state.value.selection }
 
     companion object {
+        const val MAX_HISTORY = 50
         fun sortEntries(list: List<Entry>, p: Prefs): List<Entry> {
             val byName = Comparator<Entry> { a, b -> NaturalOrder.compare(a.name, b.name) }
             var cmp: Comparator<Entry> = when (p.sortBy) {

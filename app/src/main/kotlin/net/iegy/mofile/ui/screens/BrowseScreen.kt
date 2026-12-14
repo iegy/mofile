@@ -1,6 +1,21 @@
 package net.iegy.mofile.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.VerticalSplit
+import androidx.compose.material3.AssistChip
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -107,37 +122,43 @@ import net.iegy.mofile.ui.renameOne
 import net.iegy.mofile.ui.shareEntries
 import net.iegy.mofile.ui.trashEntries
 
-/** S03/S05: one pane on phones, two panes from 840dp with copy/move to the other pane (review first). */
+/**
+ * S03/S05/S06. One pane on compact windows, with a quick switch between the last two folders.
+ * From 840dp (and when the user keeps the option on) two panes side by side, each with its own folder,
+ * history, selection and scroll. Copy/move from one pane offers the other pane's folder for review first.
+ * Pane state lives in two view models, so rotation and window resizing keep both panes as they were.
+ */
 @Composable
-fun BrowseScreen(pane0: BrowserVm, pane1: BrowserVm?) {
+fun BrowseScreen(pane0: BrowserVm, pane1: BrowserVm, wide: Boolean, twoPane: Boolean) {
     val c = LocalC.current
-    var active by remember { mutableStateOf(0) }
+    var active by rememberSaveable { mutableIntStateOf(0) }
+    val activeVm = if (active == 1) pane1 else pane0
     val open by c.ui.openLocation.collectAsState()
     LaunchedEffect(open) {
         val ref = open ?: return@LaunchedEffect
         c.ui.openLocation.value = null
-        (if (active == 1 && pane1 != null) pane1 else pane0).open(ref)
+        activeVm.open(ref)
     }
     val s0 by pane0.state.collectAsState()
-    val s1 = pane1?.state?.collectAsState()?.value
-    LaunchedEffect(s0.selection.isNotEmpty(), s1?.selection?.isNotEmpty()) {
-        c.ui.selecting.value = s0.selection.isNotEmpty() || (s1?.selection?.isNotEmpty() == true)
-    }
+    val s1 by pane1.state.collectAsState()
+    val anySelection = if (twoPane) s0.selection.isNotEmpty() || s1.selection.isNotEmpty() else activeVm.state.value.selection.isNotEmpty()
+    LaunchedEffect(anySelection) { c.ui.selecting.value = anySelection }
     DisposableEffect(Unit) { onDispose { c.ui.selecting.value = false } }
-    if (pane1 == null) {
-        BrowserPane(pane0, isActive = true, other = null, onActivate = {})
+    if (!twoPane) {
+        // On a narrow window the pane that was active keeps showing, so nothing is lost when a window shrinks.
+        BrowserPane(activeVm, isActive = true, other = null, wide = wide, onActivate = {})
     } else {
         Row(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxHeight()) { BrowserPane(pane0, active == 0, pane1) { active = 0 } }
+            Box(Modifier.weight(1f).fillMaxHeight()) { BrowserPane(pane0, active == 0, pane1, wide) { active = 0 } }
             VerticalDivider()
-            Box(Modifier.weight(1f).fillMaxHeight()) { BrowserPane(pane1, active == 1, pane0) { active = 1 } }
+            Box(Modifier.weight(1f).fillMaxHeight()) { BrowserPane(pane1, active == 1, pane0, wide) { active = 1 } }
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, onActivate: () -> Unit) {
+fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boolean, onActivate: () -> Unit) {
     val c = LocalC.current
     val nav = LocalNav.current
     val ctx = LocalContext.current
@@ -165,7 +186,7 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, onActivate:
         when {
             selecting -> vm.clearSelection()
             returnToSearch -> { c.ui.returnToSearch.value = false; nav.popBackStack() }
-            else -> vm.up()
+            else -> vm.back()
         }
     }
     LaunchedEffect(Unit) { if (st.location != null) vm.reload() }
@@ -209,7 +230,17 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, onActivate:
         }
     }
 
-    Column(Modifier.fillMaxSize().then(if (other != null && isActive) Modifier.border(2.dp, MaterialTheme.colorScheme.primary) else Modifier).clickable(enabled = !isActive, onClick = onActivate)) {
+    val activate by rememberUpdatedState(onActivate)
+    val activeLabel = stringResource(R.string.pane_active)
+    val inactiveLabel = stringResource(R.string.pane_inactive)
+    val paneModifier = if (other == null) Modifier else Modifier
+        .border(if (isActive) 2.dp else 1.dp, if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+        .semantics { stateDescription = if (isActive) activeLabel else inactiveLabel }
+        // Any touch inside the other pane makes it the active one, without swallowing the touch itself.
+        .pointerInput(isActive) {
+            if (!isActive) awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); activate() }
+        }
+    Column(Modifier.fillMaxSize().then(paneModifier)) {
         if (selecting) {
             TopAppBar(
                 navigationIcon = { IconButton(vm::clearSelection) { Icon(Icons.Filled.Close, stringResource(R.string.cancel)) } },
@@ -245,7 +276,12 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, onActivate:
                 title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 actions = {
                     IconButton({ c.ui.searchText.value = ""; nav.navigate(Routes.SEARCH) }) { Icon(Icons.Filled.Search, stringResource(R.string.search)) }
-                    if (other == null) OpsAction()
+                    if (other == null || isActive) {
+                        OpsAction()
+                        if (wide) IconButton({ c.settings.update { it.copy(twoPane = !it.twoPane) } }) {
+                            Icon(Icons.Filled.VerticalSplit, stringResource(if (other == null) R.string.two_panes else R.string.one_pane))
+                        }
+                    }
                     if (st.location != null) {
                         IconButton({ sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, stringResource(R.string.sort)) }
                         DropdownMenu(sortMenu, { sortMenu = false }) {
@@ -272,11 +308,23 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, onActivate:
                     }
                 },
             )
-            if (st.crumbs.size > 1) Row(
+            val target = st.switchTarget
+            if (st.crumbs.size > 1 || target != null) Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                st.crumbs.forEachIndexed { i, (ref, label) ->
+                if (target != null) {
+                    val name = target.label ?: stringResource(if (target.ref == null) R.string.places else R.string.previous_folder)
+                    val desc = stringResource(R.string.switch_to, name)
+                    AssistChip(
+                        onClick = { onActivate(); vm.switchBack() },
+                        label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Filled.SwapHoriz, null) },
+                        modifier = Modifier.widthIn(max = 180.dp).semantics { contentDescription = desc },
+                    )
+                    if (st.crumbs.size > 1) VerticalDivider(Modifier.height(24.dp).padding(horizontal = 8.dp))
+                }
+                if (st.crumbs.size > 1) st.crumbs.forEachIndexed { i, (ref, label) ->
                     if (i > 0) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     TextButton({ vm.open(ref) }, enabled = i < st.crumbs.lastIndex) { Text(label, maxLines = 1) }
                 }

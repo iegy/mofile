@@ -37,6 +37,7 @@ import java.util.zip.ZipOutputStream
 class ScreenshotTest {
     private val outDir by lazy { File(app.getExternalFilesDir(null), "screens").apply { mkdirs() } }
     private var demo: File? = null
+    private var demoSourceId: String? = null
 
     @Test fun captureMainScreens() = runBlocking {
         DeviceSupport.grantNotifications()
@@ -58,6 +59,12 @@ class ScreenshotTest {
                 }
                 shot(lang, "07-settings", Routes.SETTINGS)
                 shot(lang, "08-about", Routes.ABOUT)
+                if (full) {
+                    // Compact window: the quick switch button names the folder shown just before.
+                    shotPanes(lang, "09-quick-switch", wide = false)
+                    // Wide window (1280dp): two panes, each in its own folder; the left one is active.
+                    shotPanes(lang, "10-two-panes", wide = true)
+                }
             }
         } finally {
             setLanguage(null)
@@ -75,6 +82,37 @@ class ScreenshotTest {
             }
         }
         delay(500)
+    }
+
+    private suspend fun shotPanes(lang: String, name: String, wide: Boolean) {
+        val d = demo ?: return
+        val id = demoSourceId ?: return
+        fun ref(p: String) = NodeRef(id, File(d, p).absolutePath)
+        if (wide) { DeviceSupport.shell("wm size 1280x800"); DeviceSupport.shell("wm density 160"); delay(1500) }
+        try {
+            val intent = Intent(app, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, Routes.BROWSE)
+            ActivityScenario.launch<MainActivity>(intent).use { sc ->
+                delay(1500)
+                sc.onActivity { a ->
+                    val vp = androidx.lifecycle.ViewModelProvider(a)
+                    val left = vp["pane0", net.iegy.mofile.ui.screens.BrowserVm::class.java]
+                    val right = vp["pane1", net.iegy.mofile.ui.screens.BrowserVm::class.java]
+                    left.open(ref("Documents"))
+                    if (wide) right.open(ref("Pictures/Trip"))
+                }
+                delay(1500)
+                sc.onActivity { a ->
+                    val left = androidx.lifecycle.ViewModelProvider(a)["pane0", net.iegy.mofile.ui.screens.BrowserVm::class.java]
+                    left.open(ref(if (wide) "Download" else "Pictures/Trip"))
+                }
+                delay(2500)
+                inst.waitForIdleSync()
+                val bmp = inst.uiAutomation.takeScreenshot() ?: return
+                File(outDir, "${DeviceSupport.flavor}-$lang-$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+        } finally {
+            if (wide) { DeviceSupport.shell("wm size reset"); DeviceSupport.shell("wm density reset"); delay(1500) }
+        }
     }
 
     private suspend fun shot(lang: String, name: String, route: String?) {
@@ -115,6 +153,7 @@ class ScreenshotTest {
         }
         c.syncLocalRoots()
         val src = c.sources.all().first { it.kind == SourceKind.LOCAL_FS }
+        demoSourceId = src.id
         c.indexer.scan(src.id, force = true)
         withTimeoutOrNull(60_000) { while (c.indexer.state.value[src.id]?.complete != true) delay(300) }
         fun ref(path: String) = NodeRef(src.id, File(d, path).absolutePath)

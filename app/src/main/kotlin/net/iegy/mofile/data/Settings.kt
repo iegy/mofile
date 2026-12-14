@@ -27,6 +27,8 @@ data class Prefs(
     val accessChoiceMade: Boolean = false,
     val oldDays: Int = 90,
     val largeMb: Int = 500,
+    /** Two browser panes when the window is at least 840dp wide. */
+    val twoPane: Boolean = true,
 )
 
 /** Small, synchronous preferences (read at startup for theme/locale). No personal data is stored here. */
@@ -55,6 +57,7 @@ class Settings(context: Context) {
         accessChoiceMade = sp.getBoolean("accessChoiceMade", false),
         oldDays = sp.getInt("oldDays", 90).coerceIn(7, 3650),
         largeMb = sp.getInt("largeMb", 500).coerceIn(10, 100_000),
+        twoPane = sp.getBoolean("twoPane", true),
     )
 
     fun update(f: (Prefs) -> Prefs) {
@@ -75,6 +78,7 @@ class Settings(context: Context) {
             .putBoolean("accessChoiceMade", n.accessChoiceMade)
             .putInt("oldDays", n.oldDays)
             .putInt("largeMb", n.largeMb)
+            .putBoolean("twoPane", n.twoPane)
             .apply()
         _prefs.value = n
     }

@@ -88,7 +88,7 @@ object Routes {
     const val ZIP = "zip"
     val TOP = listOf(HOME, BROWSE, SPACE)
     /** Screens that may be opened directly from the launch intent (notification, shortcuts, screenshot tests). None acts on files by itself. */
-    val ENTRY = setOf(OPS, BASKET, TRASH, SETTINGS, SOURCES, ABOUT, LICENSES, SPACE, SEARCH)
+    val ENTRY = setOf(BROWSE, OPS, BASKET, TRASH, SETTINGS, SOURCES, ABOUT, LICENSES, SPACE, SEARCH)
 }
 
 /** Switches to a bottom-bar tab, keeping each tab's own back stack and scroll. */
@@ -162,8 +162,10 @@ fun MoFileRoot(c: AppContainer, startRoute: String?, onStartRouteConsumed: () ->
                 composable(Routes.ACCESS) { AccessScreen() }
                 composable(Routes.HOME) { HomeScreen() }
                 composable(Routes.BROWSE) {
+                    // Current window width, so split screen and resizing switch layouts too. Pane state lives in the view models.
                     val wide = LocalConfiguration.current.screenWidthDp >= 840
-                    BrowseScreen(pane0, if (wide) pane1 else null)
+                    val twoPanePref = c.settings.prefs.collectAsState().value.twoPane
+                    BrowseScreen(pane0, pane1, wide = wide, twoPane = wide && twoPanePref)
                 }
                 composable(Routes.SPACE) { SpaceScreen() }
                 composable(Routes.SEARCH) { SearchScreen() }

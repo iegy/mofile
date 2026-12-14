@@ -340,6 +340,15 @@
     <string name="set_clear_index">Clear search index</string>
     <string name="set_clear_index_desc">It is rebuilt from your allowed places</string>
     <string name="set_clear_filters">Clear saved filters</string>
+    <string name="places">Places</string>
+    <string name="previous_folder">Previous folder</string>
+    <string name="switch_to">Switch to %1$s</string>
+    <string name="pane_active">Active pane</string>
+    <string name="pane_inactive">Other pane, tap to use it</string>
+    <string name="two_panes">Two panes</string>
+    <string name="one_pane">One pane</string>
+    <string name="set_two_panes">Two panes on wide screens</string>
+    <string name="set_two_panes_desc">Tablets, unfolded phones and large windows from 840 dp. Each pane keeps its own folder and history.</string>
     <string name="set_clear_ops">Clear finished operations log</string>
     <string name="set_image_cache">Thumbnail cache: %d MB</string>
     <string name="set_image_cache_note">Applies fully after the app restarts.</string>
