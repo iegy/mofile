@@ -214,6 +214,12 @@ interface IndexDao {
     @Query("DELETE FROM index_entries WHERE refKey = :refKey")
     suspend fun deleteOne(refKey: String)
 
+    @Query("SELECT refKey FROM index_entries WHERE parentKey = :parentKey")
+    suspend fun childKeys(parentKey: String): List<String>
+
+    @Query("SELECT * FROM index_entries WHERE refKey = :refKey")
+    suspend fun one(refKey: String): IndexedEntryEntity?
+
     @Query("SELECT COUNT(*) FROM index_entries")
     fun observeCount(): Flow<Int>
 
@@ -229,6 +235,9 @@ interface IndexDao {
 
     @Query("SELECT * FROM index_entries WHERE isDir = 0 AND sourceId IN (:sources) ORDER BY modified DESC LIMIT :limit")
     fun observeRecent(sources: List<String>, limit: Int): Flow<List<IndexedEntryEntity>>
+
+    @Query("SELECT * FROM index_entries WHERE sourceId = :sourceId")
+    suspend fun allOfSource(sourceId: String): List<IndexedEntryEntity>
 
     @Query("SELECT * FROM index_entries WHERE isDir = 0 AND sourceId = :sourceId")
     suspend fun filesOfSource(sourceId: String): List<IndexedEntryEntity>

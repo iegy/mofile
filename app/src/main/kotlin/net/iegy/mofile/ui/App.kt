@@ -1,0 +1,199 @@
+package net.iegy.mofile.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.PieChart
+import androidx.compose.material.icons.filled.ShoppingBasket
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import kotlinx.coroutines.launch
+import net.iegy.mofile.AppContainer
+import net.iegy.mofile.R
+import net.iegy.mofile.ui.screens.AboutScreen
+import net.iegy.mofile.ui.screens.AccessScreen
+import net.iegy.mofile.ui.screens.BasketScreen
+import net.iegy.mofile.ui.screens.BrowseScreen
+import net.iegy.mofile.ui.screens.BrowserVm
+import net.iegy.mofile.ui.screens.DestinationScreen
+import net.iegy.mofile.ui.screens.HomeScreen
+import net.iegy.mofile.ui.screens.LicensesScreen
+import net.iegy.mofile.ui.screens.OpsScreen
+import net.iegy.mofile.ui.screens.RenameScreen
+import net.iegy.mofile.ui.screens.SearchScreen
+import net.iegy.mofile.ui.screens.SettingsScreen
+import net.iegy.mofile.ui.screens.SourcesScreen
+import net.iegy.mofile.ui.screens.SpaceScreen
+import net.iegy.mofile.ui.screens.TrashScreen
+import net.iegy.mofile.ui.screens.ViewerScreen
+import net.iegy.mofile.ui.screens.ZipBrowseScreen
+
+val LocalC = staticCompositionLocalOf<AppContainer> { error("AppContainer not provided") }
+val LocalNav = staticCompositionLocalOf<NavHostController> { error("NavController not provided") }
+
+object Routes {
+    const val ACCESS = "access"
+    const val HOME = "home"
+    const val BROWSE = "browse"
+    const val SPACE = "space"
+    const val SEARCH = "search"
+    const val OPS = "ops"
+    const val BASKET = "basket"
+    const val TRASH = "trash"
+    const val SETTINGS = "settings"
+    const val SOURCES = "sources"
+    const val ABOUT = "about"
+    const val LICENSES = "licenses"
+    const val VIEWER = "viewer"
+    const val DEST = "dest"
+    const val RENAME = "rename"
+    const val ZIP = "zip"
+    val TOP = listOf(HOME, BROWSE, SPACE)
+}
+
+/** Switches to a bottom-bar tab, keeping each tab's own back stack and scroll. */
+fun NavHostController.tab(route: String) = navigate(route) {
+    popUpTo(graph.findStartDestination().id) { saveState = true }
+    launchSingleTop = true
+    restoreState = true
+}
+
+/** Opens [ref] in the browser tab (used by search results, operations "open destination", home shortcuts). */
+fun AppContainer.openInBrowser(nav: NavHostController, ref: net.iegy.mofile.core.model.NodeRef, highlightKey: String? = null, fromSearch: Boolean = false) {
+    ui.highlight.value = highlightKey
+    ui.openLocation.value = ref
+    if (fromSearch) {
+        ui.returnToSearch.value = true
+        nav.navigate(Routes.BROWSE)
+    } else {
+        ui.returnToSearch.value = false
+        nav.tab(Routes.BROWSE)
+    }
+}
+
+@Composable
+fun MoFileRoot(c: AppContainer, startRoute: String?, onStartRouteConsumed: () -> Unit) {
+    val nav = rememberNavController()
+    val pane0: BrowserVm = viewModel(key = "pane0")
+    val pane1: BrowserVm = viewModel(key = "pane1")
+    val snack = remember { SnackbarHostState() }
+    val message by c.ui.message.collectAsState()
+    val selecting by c.ui.selecting.collectAsState()
+    val basket by c.basket.items.collectAsState(initial = emptyList())
+    val entry by nav.currentBackStackEntryAsState()
+    val route = entry?.destination?.route
+    val start = remember { if (c.settings.current.accessChoiceMade) Routes.HOME else Routes.ACCESS }
+
+    LaunchedEffect(message) {
+        val m = message ?: return@LaunchedEffect
+        c.ui.message.value = null
+        snack.showSnackbar(m)
+    }
+    val undo by c.ui.undo.collectAsState()
+    LaunchedEffect(undo) {
+        val u = undo ?: return@LaunchedEffect
+        c.ui.undo.value = null
+        val r = snack.showSnackbar(u.message, u.actionLabel, withDismissAction = true, duration = androidx.compose.material3.SnackbarDuration.Long)
+        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) c.scope.launch { u.action() }
+    }
+    LaunchedEffect(startRoute) {
+        if (startRoute == Routes.OPS) { nav.navigate(Routes.OPS) { launchSingleTop = true }; onStartRouteConsumed() }
+    }
+
+    CompositionLocalProvider(LocalC provides c, LocalNav provides nav) {
+        val top = route in Routes.TOP
+        Scaffold(
+            snackbarHost = { SnackbarHost(snack) },
+            bottomBar = {
+                if (top && !selecting) Column {
+                    AnimatedVisibility(basket.isNotEmpty()) { BasketBar(basket.size) { nav.navigate(Routes.BASKET) } }
+                    NavigationBar {
+                        NavItem(Icons.Filled.Home, R.string.nav_home, route == Routes.HOME) { nav.tab(Routes.HOME) }
+                        NavItem(Icons.Filled.Folder, R.string.nav_browse, route == Routes.BROWSE) { nav.tab(Routes.BROWSE) }
+                        NavItem(Icons.Filled.PieChart, R.string.nav_space, route == Routes.SPACE) { nav.tab(Routes.SPACE) }
+                    }
+                }
+            },
+        ) { pad ->
+            NavHost(nav, startDestination = start, modifier = Modifier.padding(bottom = if (top && !selecting) pad.calculateBottomPadding() else 0.dp)) {
+                composable(Routes.ACCESS) { AccessScreen() }
+                composable(Routes.HOME) { HomeScreen() }
+                composable(Routes.BROWSE) {
+                    val wide = LocalConfiguration.current.screenWidthDp >= 840
+                    BrowseScreen(pane0, if (wide) pane1 else null)
+                }
+                composable(Routes.SPACE) { SpaceScreen() }
+                composable(Routes.SEARCH) { SearchScreen() }
+                composable(Routes.OPS) { OpsScreen() }
+                composable(Routes.BASKET) { BasketScreen() }
+                composable(Routes.TRASH) { TrashScreen() }
+                composable(Routes.SETTINGS) { SettingsScreen() }
+                composable(Routes.SOURCES) { SourcesScreen() }
+                composable(Routes.ABOUT) { AboutScreen() }
+                composable(Routes.LICENSES) { LicensesScreen() }
+                composable(Routes.VIEWER) { ViewerScreen() }
+                composable(Routes.DEST) { DestinationScreen() }
+                composable(Routes.RENAME) { RenameScreen() }
+                composable(Routes.ZIP) { ZipBrowseScreen() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.NavItem(icon: ImageVector, label: Int, selected: Boolean, onClick: () -> Unit) {
+    NavigationBarItem(selected = selected, onClick = onClick, icon = { Icon(icon, null) }, label = { Text(stringResource(label)) })
+}
+
+@Composable
+private fun BasketBar(count: Int, onOpen: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onOpen).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.ShoppingBasket, null)
+            Spacer(Modifier.width(12.dp))
+            Text(pluralStringResource(R.plurals.basket_bar, count, count), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.open))
+        }
+    }
+}

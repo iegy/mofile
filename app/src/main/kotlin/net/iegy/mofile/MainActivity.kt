@@ -1,53 +1,58 @@
 package net.iegy.mofile
 
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
+import net.iegy.mofile.ui.MoFileRoot
+import net.iegy.mofile.ui.syncLocalRoots
 import net.iegy.mofile.ui.theme.MoFileTheme
+import net.iegy.mofile.util.Locales
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_ROUTE = "route"
+    }
+
+    private val c: AppContainer get() = (application as MoFileApp).container
+    private var route by mutableStateOf<String?>(null)
+
+    override fun attachBaseContext(newBase: Context) {
+        val lang = (newBase.applicationContext as MoFileApp).container.settings.current.language
+        super.attachBaseContext(Locales.wrap(newBase, lang))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) route = intent?.getStringExtra(EXTRA_ROUTE)
         setContent {
-            MoFileTheme {
-                Scaffold { pad ->
-                    Column(
-                        Modifier.fillMaxSize().padding(pad).padding(24.dp).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Image(painterResource(R.drawable.mofile_logo), null, Modifier.size(96.dp))
-                        Text(stringResource(R.string.access_title), style = MaterialTheme.typography.headlineSmall)
-                        Text(stringResource(R.string.access_body))
-                        Button({}, Modifier.fillMaxWidth()) { Text(stringResource(R.string.access_pick_folder)) }
-                        if (BuildConfig.FULL_ACCESS) OutlinedButton({}, Modifier.fillMaxWidth()) { Text(stringResource(R.string.access_all_files)) }
-                        TextButton({}) { Text(stringResource(R.string.access_later)) }
-                        Text(stringResource(R.string.credit), style = MaterialTheme.typography.labelSmall)
-                    }
-                }
+            val prefs by c.settings.prefs.collectAsState()
+            MoFileTheme(prefs.theme) {
+                MoFileRoot(c, route) { route = null }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(EXTRA_ROUTE)?.let { route = it }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Permissions can change while we are away (revoked tree, all-files toggle, SD card removed).
+        c.scope.launch {
+            runCatching { c.syncLocalRoots() }
+            runCatching { c.sources.refreshAccess() }
         }
     }
 }

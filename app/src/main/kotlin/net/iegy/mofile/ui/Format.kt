@@ -1,0 +1,67 @@
+package net.iegy.mofile.ui
+
+import android.content.Context
+import android.text.format.Formatter
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.outlined.Android
+import androidx.compose.material.icons.outlined.Audiotrack
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderZip
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.ui.graphics.vector.ImageVector
+import net.iegy.mofile.R
+import net.iegy.mofile.core.naming.Category
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
+
+object Fmt {
+    /** Never shows 0 for an unknown size. */
+    fun size(ctx: Context, bytes: Long?): String =
+        if (bytes == null) ctx.getString(R.string.size_unknown) else Formatter.formatShortFileSize(ctx, bytes)
+
+    fun date(ctx: Context, millis: Long?): String {
+        if (millis == null || millis <= 0) return ctx.getString(R.string.date_unknown)
+        val locale = ctx.resources.configuration.locales[0] ?: Locale.getDefault()
+        return DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).format(Date(millis))
+    }
+
+    fun shortDate(ctx: Context, millis: Long?): String {
+        if (millis == null || millis <= 0) return ctx.getString(R.string.date_unknown)
+        val locale = ctx.resources.configuration.locales[0] ?: Locale.getDefault()
+        return DateFormat.getDateInstance(DateFormat.MEDIUM, locale).format(Date(millis))
+    }
+
+    fun speed(ctx: Context, bytesPerSec: Double): String =
+        if (bytesPerSec <= 0.0) "" else ctx.getString(R.string.speed_fmt, Formatter.formatShortFileSize(ctx, bytesPerSec.toLong()))
+
+    fun number(ctx: Context, n: Int): String {
+        val locale = ctx.resources.configuration.locales[0] ?: Locale.getDefault()
+        return java.text.NumberFormat.getIntegerInstance(locale).format(n)
+    }
+}
+
+fun categoryIcon(c: Category): ImageVector = when (c) {
+    Category.FOLDER -> Icons.Outlined.Folder
+    Category.IMAGE -> Icons.Outlined.Image
+    Category.VIDEO -> Icons.Outlined.Movie
+    Category.AUDIO -> Icons.Outlined.Audiotrack
+    Category.DOCUMENT -> Icons.Outlined.Description
+    Category.ARCHIVE -> Icons.Outlined.FolderZip
+    Category.APK -> Icons.Outlined.Android
+    Category.OTHER -> Icons.AutoMirrored.Outlined.InsertDriveFile
+}
+
+fun categoryLabel(c: Category): Int = when (c) {
+    Category.FOLDER -> R.string.cat_folder
+    Category.IMAGE -> R.string.cat_images
+    Category.VIDEO -> R.string.cat_videos
+    Category.AUDIO -> R.string.cat_audio
+    Category.DOCUMENT -> R.string.cat_documents
+    Category.ARCHIVE -> R.string.cat_archives
+    Category.APK -> R.string.cat_apk
+    Category.OTHER -> R.string.cat_other
+}
