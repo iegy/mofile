@@ -141,7 +141,7 @@ fun BrowseScreen(pane0: BrowserVm, pane1: BrowserVm, wide: Boolean, twoPane: Boo
     }
     val s0 by pane0.state.collectAsState()
     val s1 by pane1.state.collectAsState()
-    val anySelection = if (twoPane) s0.selection.isNotEmpty() || s1.selection.isNotEmpty() else activeVm.state.value.selection.isNotEmpty()
+    val anySelection = if (twoPane) s0.selection.isNotEmpty() || s1.selection.isNotEmpty() else (if (active == 1) s1 else s0).selection.isNotEmpty()
     LaunchedEffect(anySelection) { c.ui.selecting.value = anySelection }
     DisposableEffect(Unit) { onDispose { c.ui.selecting.value = false } }
     if (!twoPane) {
