@@ -30,8 +30,12 @@ interface StorageBackend {
     fun stat(ref: NodeRef): StorageResult<Entry>
     fun findChild(dir: NodeRef, name: String): StorageResult<Entry?>
     fun openRead(ref: NodeRef): StorageResult<InputStream>
-    /** Creates a new child. Fails with ALREADY_EXISTS rather than reusing or renaming silently. */
-    fun createExclusive(parent: NodeRef, name: String, mime: String?, directory: Boolean): StorageResult<Entry>
+    /**
+     * Creates a new child. Fails with ALREADY_EXISTS rather than reusing or renaming silently.
+     * [assumeAbsent] skips the pre-listing when the caller guarantees a unique name (engine temp names);
+     * the provider-returned entry (actual name) is always what the caller must use.
+     */
+    fun createExclusive(parent: NodeRef, name: String, mime: String?, directory: Boolean, assumeAbsent: Boolean = false): StorageResult<Entry>
     /** Opens a freshly created (empty) document for writing. Never truncates an existing user file implicitly. */
     fun openWrite(ref: NodeRef): StorageResult<OutputStream>
     fun rename(ref: NodeRef, newName: String): StorageResult<Entry>

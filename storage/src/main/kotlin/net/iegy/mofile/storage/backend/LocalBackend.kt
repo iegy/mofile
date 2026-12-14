@@ -1,0 +1,197 @@
+package net.iegy.mofile.storage.backend
+
+import net.iegy.mofile.core.backend.ErrorCode
+import net.iegy.mofile.core.backend.StorageBackend
+import net.iegy.mofile.core.backend.StorageResult
+import net.iegy.mofile.core.model.Capabilities
+import net.iegy.mofile.core.model.Entry
+import net.iegy.mofile.core.model.NodeRef
+import net.iegy.mofile.core.naming.FileNames
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileNotFoundException
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
+import java.nio.file.attribute.BasicFileAttributes
+
+/**
+ * Local filesystem backend (full flavor with all-files access, or app-private dirs).
+ * Node id = canonical absolute path. Symbolic links are listed but never followed into.
+ */
+class LocalBackend(private val sourceId: String, rootPath: String) : StorageBackend {
+    val root: File = File(rootPath).absoluteFile
+
+    private fun ref(f: File) = NodeRef(sourceId, f.absolutePath)
+    fun fileOf(ref: NodeRef): File = File(ref.id)
+
+    private fun inside(f: File): Boolean {
+        val p = f.absolutePath
+        val r = root.absolutePath
+        return p == r || p.startsWith(r.trimEnd('/') + "/")
+    }
+
+    private fun entry(f: File, parent: NodeRef?): Entry? {
+        val attrs = try {
+            Files.readAttributes(f.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        } catch (e: Exception) {
+            return null
+        }
+        val isDir = attrs.isDirectory
+        val parentWritable = f.parentFile?.canWrite() ?: false
+        val writable = f.canWrite()
+        return Entry(
+            ref = ref(f),
+            parent = parent,
+            name = f.name,
+            isDirectory = isDir,
+            mime = if (isDir) null else FileNames.guessMime(f.name),
+            size = if (isDir || attrs.isSymbolicLink) null else attrs.size(),
+            modified = attrs.lastModifiedTime().toMillis().takeIf { it > 0 },
+            caps = Capabilities(
+                canRead = f.canRead(),
+                canWrite = writable && !isDir,
+                canDelete = parentWritable,
+                canRename = parentWritable,
+                canMove = parentWritable,
+                canCreateChild = isDir && writable,
+            ),
+        )
+    }
+
+    private inline fun <T> guard(block: () -> StorageResult<T>): StorageResult<T> = try {
+        block()
+    } catch (e: SecurityException) {
+        StorageResult.Failure(ErrorCode.ACCESS_DENIED, e.javaClass.simpleName)
+    } catch (e: FileAlreadyExistsException) {
+        StorageResult.Failure(ErrorCode.ALREADY_EXISTS)
+    } catch (e: NoSuchFileException) {
+        StorageResult.Failure(ErrorCode.NOT_FOUND)
+    } catch (e: FileNotFoundException) {
+        StorageResult.Failure(if ((e.message ?: "").contains("EACCES")) ErrorCode.ACCESS_DENIED else ErrorCode.NOT_FOUND)
+    } catch (e: java.nio.file.AccessDeniedException) {
+        StorageResult.Failure(ErrorCode.ACCESS_DENIED)
+    } catch (e: IOException) {
+        StorageResult.Failure(IoErrors.map(e), e.javaClass.simpleName)
+    }
+
+    private fun checkScope(ref: NodeRef): File? = fileOf(ref).takeIf { ref.sourceId == sourceId && inside(it) }
+
+    override fun list(dir: NodeRef): StorageResult<List<Entry>> = guard {
+        val d = checkScope(dir) ?: return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED, "outside source")
+        if (!d.exists()) return@guard StorageResult.Failure(ErrorCode.NOT_FOUND)
+        val kids = d.listFiles() ?: return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED, "list denied")
+        StorageResult.Ok(kids.mapNotNull { entry(it, dir) })
+    }
+
+    override fun stat(ref: NodeRef): StorageResult<Entry> = guard {
+        val f = checkScope(ref) ?: return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED, "outside source")
+        val parent = f.parentFile?.takeIf { inside(it) }?.let { ref(it) }
+        entry(f, parent)?.let { StorageResult.Ok(it) } ?: StorageResult.Failure(ErrorCode.NOT_FOUND)
+    }
+
+    override fun findChild(dir: NodeRef, name: String): StorageResult<Entry?> = guard {
+        val d = checkScope(dir) ?: return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED, "outside source")
+        val exact = File(d, name)
+        if (Files.exists(exact.toPath(), LinkOption.NOFOLLOW_LINKS)) return@guard StorageResult.Ok(entry(exact, dir))
+        // Shared storage is case-insensitive on most devices; report a case-variant as a conflict too.
+        val variant = d.listFiles()?.firstOrNull { it.name.equals(name, ignoreCase = true) }
+        StorageResult.Ok(variant?.let { entry(it, dir) })
+    }
+
+    override fun openRead(ref: NodeRef): StorageResult<InputStream> = guard {
+        val f = checkScope(ref) ?: return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED, "outside source")
+        StorageResult.Ok(FileInputStream(f))
+    }
+
+    override fun createExclusive(parent: NodeRef, name: String, mime: String?, directory: Boolean, assumeAbsent: Boolean): StorageResult<Entry> = guard {
+        val d = checkScope(parent) ?: return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED, "outside source")
+        if (FileNames.validate(name) != null) return@guard StorageResult.Failure(ErrorCode.INVALID_NAME, name)
+        val f = File(d, name)
+        if (!assumeAbsent) {
+            val conflict = findChild(parent, name)
+            if (conflict is StorageResult.Ok && conflict.value != null) return@guard StorageResult.Failure(ErrorCode.ALREADY_EXISTS, name)
+        }
+        // createDirectory/createFile are themselves exclusive (FileAlreadyExistsException), so a racing
+        // creator can never be overwritten.
+        if (directory) Files.createDirectory(f.toPath()) else Files.createFile(f.toPath())
+        entry(f, parent)?.let { StorageResult.Ok(it) } ?: StorageResult.Failure(ErrorCode.IO)
+    }
+
+    override fun openWrite(ref: NodeRef): StorageResult<OutputStream> = guard {
+        val f = checkScope(ref) ?: return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED, "outside source")
+        if (!f.isFile) return@guard StorageResult.Failure(ErrorCode.NOT_FOUND)
+        StorageResult.Ok(FileOutputStream(f, false))
+    }
+
+    override fun rename(ref: NodeRef, newName: String): StorageResult<Entry> = guard {
+        val f = checkScope(ref) ?: return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED, "outside source")
+        if (FileNames.validate(newName) != null) return@guard StorageResult.Failure(ErrorCode.INVALID_NAME, newName)
+        val target = File(f.parentFile, newName)
+        val caseOnly = f.name.equals(newName, ignoreCase = true) && f.name != newName
+        if (!caseOnly && Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            return@guard StorageResult.Failure(ErrorCode.ALREADY_EXISTS, newName)
+        }
+        if (caseOnly) {
+            // Two-step via a unique temporary name so case-insensitive filesystems never replace anything.
+            val tmp = File(f.parentFile, ".mofile-case-" + System.nanoTime())
+            Files.move(f.toPath(), tmp.toPath())
+            Files.move(tmp.toPath(), target.toPath())
+        } else {
+            Files.move(f.toPath(), target.toPath()) // no REPLACE_EXISTING: never overwrite
+        }
+        stat(ref(target))
+    }
+
+    override fun move(ref: NodeRef, newParent: NodeRef): StorageResult<Entry> = guard {
+        val f = checkScope(ref) ?: return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED, "outside source")
+        val d = checkScope(newParent) ?: return@guard StorageResult.Unsupported("cross-source move")
+        val target = File(d, f.name)
+        if (Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)) return@guard StorageResult.Failure(ErrorCode.ALREADY_EXISTS, f.name)
+        try {
+            // Only atomic rename semantics count as a "move"; anything else is copy+verify+delete in the engine.
+            Files.move(f.toPath(), target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        } catch (e: java.nio.file.AtomicMoveNotSupportedException) {
+            return@guard StorageResult.Unsupported("atomic move")
+        }
+        stat(ref(target))
+    }
+
+    override fun delete(ref: NodeRef): StorageResult<Unit> = guard {
+        val f = checkScope(ref) ?: return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED, "outside source")
+        if (f.absolutePath == root.absolutePath) return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED, "root")
+        deleteTree(f)
+        StorageResult.Ok(Unit)
+    }
+
+    /** Depth-first delete that never follows symbolic links. */
+    private fun deleteTree(f: File) {
+        val p = f.toPath()
+        if (Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)) {
+            f.listFiles()?.forEach { deleteTree(it) }
+        }
+        Files.delete(p)
+    }
+
+    override fun freeSpace(ref: NodeRef): Long? = try {
+        fileOf(ref).let { if (it.isDirectory) it else it.parentFile ?: it }.usableSpace.takeIf { it > 0 }
+    } catch (e: Exception) {
+        null
+    }
+
+    override fun ancestors(ref: NodeRef): List<NodeRef>? {
+        var f: File? = checkScope(ref) ?: return null
+        val out = ArrayList<NodeRef>()
+        while (f != null && inside(f)) {
+            out += ref(f)
+            if (f.absolutePath == root.absolutePath) return out
+            f = f.parentFile
+        }
+        return null
+    }
+}
