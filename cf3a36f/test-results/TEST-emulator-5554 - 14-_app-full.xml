@@ -1,0 +1,16 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuite name="net.iegy.mofile.DeviceFlowsTest" tests="8" failures="0" errors="0" skipped="0" time="123.751" timestamp="2026-12-14T07:02:31" hostname="localhost">
+  <properties>
+    <property name="device" value="emulator-5554 - 14" />
+    <property name="flavor" value="full" />
+    <property name="project" value=":app" />
+  </properties>
+  <testcase name="copyFromThreeFoldersMatchesBytes" classname="net.iegy.mofile.DeviceFlowsTest" time="0.449" />
+  <testcase name="t04_copyIntoOwnChildIsRefused" classname="net.iegy.mofile.DeviceFlowsTest" time="0.047" />
+  <testcase name="t10_restoreToChosenFolderKeepsBoth" classname="net.iegy.mofile.DeviceFlowsTest" time="0.104" />
+  <testcase name="moveRemovesSourceOnlyAfterCopy" classname="net.iegy.mofile.DeviceFlowsTest" time="0.102" />
+  <testcase name="t05_conflictKeepsBoth" classname="net.iegy.mofile.DeviceFlowsTest" time="0.102" />
+  <testcase name="t03_basketHoldsFourReferencesOnly" classname="net.iegy.mofile.DeviceFlowsTest" time="0.103" />
+  <testcase name="trashSurvivesReconcile" classname="net.iegy.mofile.DeviceFlowsTest" time="0.101" />
+  <testcase name="captureMainScreens" classname="net.iegy.mofile.ScreenshotTest" time="122.469" />
+</testsuite>
