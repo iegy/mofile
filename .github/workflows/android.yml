@@ -11,6 +11,10 @@ on:
         description: "Run instrumentation tests on an emulator (slow)"
         type: boolean
         default: false
+      publish_builds:
+        description: "Copy APKs, AABs, test results and screenshots to the 'builds' branch (needs device_tests)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -120,3 +124,38 @@ jobs:
             app/build/outputs/androidTest-results/
             screens/
           retention-days: 14
+
+  publish-builds:
+    name: Publish test builds to the builds branch (manual)
+    needs: [ build, device-tests ]
+    if: github.event_name == 'workflow_dispatch' && inputs.device_tests && inputs.publish_builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mofile-apks-${{ github.sha }}
+          path: in/apks
+      - uses: actions/download-artifact@v4
+        with:
+          name: device-test-reports-${{ github.sha }}
+          path: in/device
+      - name: Commit to builds branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          sha=$(echo "${{ github.sha }}" | cut -c1-7)
+          git init -q pub && cd pub
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          if git fetch -q --depth 1 origin builds; then git checkout -q -b builds FETCH_HEAD; else git checkout -q --orphan builds; fi
+          mkdir -p "$sha/test-results" "$sha/screenshots"
+          cp ../in/apks/* "$sha/"
+          cp -r ../in/device/screens/. "$sha/screenshots/" || true
+          find ../in/device -name '*.xml' -path '*androidTest-results*' -exec cp {} "$sha/test-results/" \; || true
+          printf '# Test builds for %s\n\nDebug APKs are installable test builds. Files marked UNSIGNED are not signed and cannot be installed as is.\nCI run: %s/%s/actions/runs/%s\n' "${{ github.sha }}" "${{ github.server_url }}" "${{ github.repository }}" "${{ github.run_id }}" > "$sha/README.md"
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Test builds for $sha"
+          git push -q origin HEAD:builds
