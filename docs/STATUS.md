@@ -9,7 +9,7 @@ Last updated: 2026-12-14 · version **1.0.0-beta1** (beta, not stable)
 | M2 Transfer | Done (code + JVM fault tests) | 17 engine tests incl. T04–T09; emulator copy/move tests |
 | M3 Recovery | Done (code + JVM + emulator) | Trash/restore tests incl. T10; emulator T10 |
 | M4 Search & space | Done (code + JVM) | T13–T15 on JVM; search/space screens on emulator |
-| M5 Tools | Done (code + JVM) | ZIP guard, rename planner; tablets/TalkBack NOT RUN |
+| M5 Tools | Partial | ZIP and batch rename done (JVM tests). **Two-pane mode for wide screens (≥840dp) is not built yet**; tablets/TalkBack NOT RUN |
 | M6 Delivery | Partial | CI, debug APKs, unsigned release APK/AAB, docs. No reference-phone measurements, no signed release, no upgrade test |
 
 ## Last tested
@@ -20,7 +20,8 @@ Last updated: 2026-12-14 · version **1.0.0-beta1** (beta, not stable)
 - No test on a real phone or tablet yet; no performance measurement (see PERFORMANCE.md).
 - Release builds are **unsigned** (no owner key in CI); only debug APKs are installable.
 - T01, T20, T21, T22, T24 not run; several others only at logic level (see TESTS.md).
-- Two-pane tablet layout is the same single-pane layout stretched; no dedicated tablet design yet.
+- Two-pane mode (spec S06/M5) is not built yet; wide screens use the single-pane layout. Quick switch between the last two folders is also missing.
+- Emulator screenshots are 320×640 (small AVD); phone and tablet screenshots from real hardware are still needed.
 - Repository license not chosen by the owner.
 
 ## Next step

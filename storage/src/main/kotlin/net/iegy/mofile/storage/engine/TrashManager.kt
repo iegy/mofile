@@ -87,7 +87,9 @@ class TrashManager(
             val anc = b.ancestors(ref)
             if (anc != null && anc.any { it.key() == dir.ref.key() }) { results += TrashResult(ref, e.name, TrashOutcome.NOT_RECOVERABLE, null); continue }
             val parentRef = anc?.getOrNull(1)
-            val parentLabel = anc?.drop(1)?.reversed()?.mapNotNull { (b.stat(it) as? StorageResult.Ok)?.value?.name }?.joinToString("/") ?: ""
+            val parentLabel = anc?.drop(1)?.reversed()?.mapNotNull {
+                if (it.key() == source.rootRef.key()) source.label else (b.stat(it) as? StorageResult.Ok)?.value?.name
+            }?.joinToString("/") ?: ""
             val id = UUID.randomUUID().toString()
             var rec = TrashRecordEntity(
                 id = id, sourceId = source.id, originalParentKey = parentRef?.key() ?: "", originalParentLabel = parentLabel,

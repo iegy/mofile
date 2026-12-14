@@ -61,7 +61,7 @@ class TrashManagerTest {
         assertTrue(File(trashDir, TrashManager.trashedName(id, "report.pdf")).exists())
         assertTrue(File(trashDir, id + TrashManager.SIDECAR_SUFFIX).exists())
         assertEquals("TRASHED", dao.map[id]!!.state)
-        assertEquals("A/Docs", dao.map[id]!!.originalParentLabel)
+        assertEquals("a/Docs", dao.map[id]!!.originalParentLabel)
     }
 
     // T10: restore when a file with the same name now exists -> keep both, nothing replaced.

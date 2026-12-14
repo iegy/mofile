@@ -209,7 +209,7 @@ fun chipLabel(chip: Chip): String {
             RelativeDate.THIS_MONTH -> stringResource(R.string.chip_this_month)
             RelativeDate.OLDER_THAN_N_DAYS -> stringResource(R.string.chip_older_days, chip.days)
         }
-        is Chip.Extension -> "." + chip.ext
+        is Chip.Extension -> "\u2066." + chip.ext + "\u2069"
         is Chip.PathHint -> stringResource(R.string.chip_path, chip.hint)
         is Chip.Name -> "“" + chip.term + "”"
         is Chip.Literal -> "“" + chip.phrase + "”"

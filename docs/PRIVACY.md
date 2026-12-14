@@ -7,3 +7,4 @@
 - **Logs**: MoFile does not write to the system log.
 - **Sharing** uses read-only content URIs granted to the receiving app only.
 - **Permissions**: full flavor — `MANAGE_EXTERNAL_STORAGE` (and legacy read/write up to API 29), `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_DATA_SYNC`. Scoped flavor — the same without storage permissions; access is per folder through the system picker.
+- `manifest-permissions-*.txt` in CI outputs also lists `android.permission.DUMP`: that is the *protection* on AndroidX ProfileInstaller's receiver (only the system can call it), not a permission MoFile requests.
