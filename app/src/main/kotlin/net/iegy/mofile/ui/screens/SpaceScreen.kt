@@ -16,7 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -259,7 +259,7 @@ private fun FileLine(v: SpaceView, f: ScanFile, showDate: Boolean = false, onCli
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         },
-        leadingContent = { Icon(Icons.Filled.InsertDriveFile, null) },
+        leadingContent = { Icon(Icons.AutoMirrored.Filled.InsertDriveFile, null) },
         modifier = Modifier.clickable(onClick = onClick),
     )
 }

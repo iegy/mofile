@@ -9,7 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.BottomAppBar
@@ -109,7 +109,7 @@ fun ZipBrowseScreen() {
                             if (item.rejected != null) Text(stringResource(R.string.zip_rejected), color = MaterialTheme.colorScheme.error)
                             else if (!item.isDir) Text(Fmt.size(ctx, item.size))
                         },
-                        leadingContent = { Icon(if (item.isDir) Icons.Filled.Folder else Icons.Filled.InsertDriveFile, null) },
+                        leadingContent = { Icon(if (item.isDir) Icons.Filled.Folder else Icons.AutoMirrored.Filled.InsertDriveFile, null) },
                         trailingContent = { if (ok) Checkbox(item.path in chosen, { on -> if (on) chosen += item.path else chosen -= item.path }) },
                         modifier = Modifier.clickable(enabled = ok) { if (item.path in chosen) chosen -= item.path else chosen += item.path },
                     )

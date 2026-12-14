@@ -10,7 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -107,7 +107,7 @@ fun TrashScreen() {
                             )
                         }
                     },
-                    leadingContent = { Icon(if (r.isDir) Icons.Filled.Folder else Icons.Filled.InsertDriveFile, null) },
+                    leadingContent = { Icon(if (r.isDir) Icons.Filled.Folder else Icons.AutoMirrored.Filled.InsertDriveFile, null) },
                     trailingContent = {
                         Row {
                             IconButton({ restore(r) }, enabled = !busy) { Icon(Icons.Filled.RestoreFromTrash, stringResource(R.string.restore)) }

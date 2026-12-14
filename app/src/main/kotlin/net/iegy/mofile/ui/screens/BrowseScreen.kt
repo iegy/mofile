@@ -29,7 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CreateNewFolder
@@ -277,7 +277,7 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, onActivate:
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 st.crumbs.forEachIndexed { i, (ref, label) ->
-                    if (i > 0) Icon(Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (i > 0) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     TextButton({ vm.open(ref) }, enabled = i < st.crumbs.lastIndex) { Text(label, maxLines = 1) }
                 }
             }

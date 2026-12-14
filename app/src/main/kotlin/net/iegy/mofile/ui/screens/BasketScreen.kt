@@ -13,9 +13,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBasket
@@ -103,7 +103,7 @@ fun BasketScreen() {
             if (items.isNotEmpty()) BottomAppBar {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     BarAction(Icons.Filled.ContentCopy, R.string.copy) { go(DestMode.COPY) }
-                    BarAction(Icons.Filled.DriveFileMove, R.string.move) { go(DestMode.MOVE) }
+                    BarAction(Icons.AutoMirrored.Filled.DriveFileMove, R.string.move) { go(DestMode.MOVE) }
                     BarAction(Icons.Filled.Share, R.string.share) { scope.launch { c.shareEntries(ctx, items.filter { it.state == "OK" }.mapNotNull { it.toEntry() }) } }
                     BarAction(Icons.Filled.Delete, R.string.to_trash) { confirmTrash = true }
                 }
@@ -134,7 +134,7 @@ fun BasketScreen() {
                         }
                         Text(parts.joinToString(" · "), color = if (it0.state == "MISSING" || it0.state == "UNAVAILABLE") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                     },
-                    leadingContent = { Icon(if (it0.isDir) Icons.Filled.Folder else Icons.Filled.InsertDriveFile, null) },
+                    leadingContent = { Icon(if (it0.isDir) Icons.Filled.Folder else Icons.AutoMirrored.Filled.InsertDriveFile, null) },
                     trailingContent = { IconButton({ scope.launch { c.basket.remove(listOf(it0.refKey)) } }) { Icon(Icons.Filled.Close, stringResource(R.string.remove)) } },
                     modifier = Modifier.clickable(enabled = e != null && it0.state != "MISSING" && it0.state != "UNAVAILABLE") {
                         e?.let { x -> c.openEntry(nav, x) { d -> c.openInBrowser(nav, d.ref) } }
