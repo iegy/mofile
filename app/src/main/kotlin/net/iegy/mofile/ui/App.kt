@@ -136,11 +136,14 @@ fun MoFileRoot(c: AppContainer, startRoute: String?, onStartRouteConsumed: () ->
         val r = snack.showSnackbar(u.message, u.actionLabel, withDismissAction = true, duration = androidx.compose.material3.SnackbarDuration.Long)
         if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) c.scope.launch { u.action() }
     }
-    LaunchedEffect(startRoute) {
-        if (startRoute != null && startRoute in Routes.ENTRY && c.settings.current.accessChoiceMade) {
+    // Wait for the first back stack entry: before it exists the NavHost has no graph and navigate() throws.
+    val graphReady = entry != null
+    LaunchedEffect(startRoute, graphReady) {
+        if (startRoute == null || !graphReady) return@LaunchedEffect
+        if (startRoute in Routes.ENTRY && c.settings.current.accessChoiceMade) {
             nav.navigate(startRoute) { launchSingleTop = true }
         }
-        if (startRoute != null) onStartRouteConsumed()
+        onStartRouteConsumed()
     }
 
     CompositionLocalProvider(LocalC provides c, LocalNav provides nav) {
