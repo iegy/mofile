@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Narrow paths only. Storage roots are never exposed; local files are shared via a temporary export copy. -->
+<paths>
+    <cache-path name="share" path="share/" />
+</paths>

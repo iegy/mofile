@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">MoFile</string>
+    <string name="credit" translatable="false">Mohammed Hussein | iegy.net</string>
+    <string name="access_title">Choose what MoFile can see</string>
+    <string name="access_body">MoFile only works inside the places you allow. You can change this any time.</string>
+    <string name="access_pick_folder">Choose a folder</string>
+    <string name="access_pick_folder_desc">Pick one folder (for example Music or a project folder). MoFile can read and write inside it only. On Android 11+ the system does not allow choosing the whole internal storage, the Download folder itself, or Android/data.</string>
+    <string name="access_all_files">Manage device files</string>
+    <string name="access_all_files_desc">Lets MoFile browse shared storage like a classic file manager. You will be taken to system settings to allow it. App-private data (Android/data, Android/obb) stays off-limits.</string>
+    <string name="access_later">Later</string>
+    <string name="access_later_desc">Open a single file or come back to this from Settings.</string>
+    <string name="about">About</string>
+    <string name="version_fmt">Version %1$s (%2$s)</string>
+</resources>

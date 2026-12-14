@@ -1,0 +1,34 @@
+package net.iegy.mofile.core.search
+
+import net.iegy.mofile.core.naming.Category
+
+enum class SizeOp { GREATER, LESS }
+
+/** Relative date ranges, re-evaluated against "now" whenever a saved filter is opened. */
+enum class RelativeDate { TODAY, YESTERDAY, LAST_N_DAYS, THIS_WEEK, THIS_MONTH, OLDER_THAN_N_DAYS }
+
+sealed interface Chip {
+    data class Type(val category: Category) : Chip
+    data class Size(val op: SizeOp, val bytes: Long) : Chip
+    data class Date(val kind: RelativeDate, val days: Int = 0) : Chip
+    data class Extension(val ext: String) : Chip
+    /** Path-name hint (e.g. WhatsApp). This is a folder-name match, not proof of the sender. */
+    data class PathHint(val hint: String) : Chip
+    data class Name(val term: String) : Chip
+    data class Literal(val phrase: String) : Chip
+}
+
+data class ParsedQuery(
+    val raw: String,
+    val chips: List<Chip>,
+    /** true if the text contained a destructive verb (e.g. "احذف"); it is ignored, never turned into an action. */
+    val ignoredDestructiveVerb: Boolean = false,
+) {
+    val isEmpty: Boolean get() = chips.isEmpty()
+    fun without(chip: Chip): ParsedQuery = copy(chips = chips - chip)
+
+    companion object {
+        const val SCHEMA_VERSION = 1
+        val EMPTY = ParsedQuery("", emptyList())
+    }
+}

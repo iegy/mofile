@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="access_title">اختر ما يمكن لـ MoFile رؤيته</string>
+    <string name="access_body">يعمل MoFile داخل الأماكن التي تسمح بها فقط، ويمكنك تغيير ذلك في أي وقت.</string>
+    <string name="access_pick_folder">اختيار مجلد</string>
+    <string name="access_pick_folder_desc">اختر مجلدًا واحدًا (مثل الموسيقى أو مجلد مشروع). سيقرأ MoFile ويكتب داخله فقط. على أندرويد 11 وما بعده لا يسمح النظام باختيار التخزين الداخلي كله أو مجلد Download نفسه أو Android/data.</string>
+    <string name="access_all_files">إدارة ملفات الجهاز</string>
+    <string name="access_all_files_desc">يسمح لـ MoFile بتصفح التخزين المشترك مثل مدير ملفات تقليدي. ستنتقل لإعدادات النظام للسماح بذلك. بيانات التطبيقات الخاصة (Android/data وAndroid/obb) تبقى خارج الوصول.</string>
+    <string name="access_later">لاحقًا</string>
+    <string name="access_later_desc">افتح ملفًا واحدًا أو ارجع لهذا الاختيار من الإعدادات.</string>
+    <string name="about">حول التطبيق</string>
+    <string name="version_fmt">الإصدار %1$s (%2$s)</string>
+</resources>
