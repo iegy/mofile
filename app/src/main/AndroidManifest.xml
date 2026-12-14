@@ -18,7 +18,6 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.MoFile"
         android:enableOnBackInvokedCallback="true"
-        android:localeConfig="@xml/locales_config"
         tools:targetApi="36">
 
         <activity
