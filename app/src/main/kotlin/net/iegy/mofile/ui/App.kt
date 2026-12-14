@@ -87,6 +87,8 @@ object Routes {
     const val RENAME = "rename"
     const val ZIP = "zip"
     val TOP = listOf(HOME, BROWSE, SPACE)
+    /** Screens that may be opened directly from the launch intent (notification, shortcuts, screenshot tests). None acts on files by itself. */
+    val ENTRY = setOf(OPS, BASKET, TRASH, SETTINGS, SOURCES, ABOUT, LICENSES, SPACE, SEARCH)
 }
 
 /** Switches to a bottom-bar tab, keeping each tab's own back stack and scroll. */
@@ -135,7 +137,10 @@ fun MoFileRoot(c: AppContainer, startRoute: String?, onStartRouteConsumed: () ->
         if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) c.scope.launch { u.action() }
     }
     LaunchedEffect(startRoute) {
-        if (startRoute == Routes.OPS) { nav.navigate(Routes.OPS) { launchSingleTop = true }; onStartRouteConsumed() }
+        if (startRoute != null && startRoute in Routes.ENTRY && c.settings.current.accessChoiceMade) {
+            nav.navigate(startRoute) { launchSingleTop = true }
+        }
+        if (startRoute != null) onStartRouteConsumed()
     }
 
     CompositionLocalProvider(LocalC provides c, LocalNav provides nav) {
