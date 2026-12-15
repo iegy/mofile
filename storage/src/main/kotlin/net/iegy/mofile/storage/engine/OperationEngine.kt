@@ -166,7 +166,8 @@ class OperationEngine(
                     items += PlannedItem(ref, ref.id, false, null, null, 0, null, ItemProblem.UNAVAILABLE); continue
                 }
             }
-            if (!selected.add(Identity.identityKey(s, ref))) continue
+            val identity = Identity.physicalPath(s, ref)?.let { "path:$it" } ?: Identity.identityKey(s, ref)
+            if (!selected.add(identity)) continue
             if (ref.sourceId != dest.sourceId) allSameVolumeMove = false
             // Relation between source and destination (T04).
             var problem: ItemProblem? = null
@@ -174,7 +175,7 @@ class OperationEngine(
             val srcParentKey = b.ancestors(ref)?.getOrNull(1)?.key()
             if (e.isDirectory) {
                 val inside: Boolean? = when {
-                    srcPath != null && destPath != null -> Identity.isWithin(destPath, srcPath)
+                    srcPath != null && destPath != null -> Identity.isWithin(destPath.lowercase(), srcPath.lowercase())
                     ref.sourceId == dest.sourceId && destAnc != null -> ref.key() in destAnc
                     destSource != null && Identity.authorityOf(s) != Identity.authorityOf(destSource) -> false
                     else -> null
@@ -185,7 +186,7 @@ class OperationEngine(
                     false -> null
                 }
             }
-            val sameFolder = srcParentKey == dest.key() || (srcPath != null && destPath != null && srcPath.substringBeforeLast('/') == destPath)
+            val sameFolder = srcParentKey == dest.key() || (srcPath != null && destPath != null && srcPath.substringBeforeLast('/').equals(destPath, ignoreCase = true))
             if (problem == null && kind == OpKind.MOVE && sameFolder) problem = ItemProblem.SAME_FOLDER
 
             var itemFiles = 0

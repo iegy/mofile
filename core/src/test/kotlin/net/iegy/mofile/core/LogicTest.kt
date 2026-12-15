@@ -30,6 +30,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LogicTest {
+    @Test fun arabicNumbersAndLatinLettersHaveATransitiveOrder() {
+        val order = NaturalOrder
+        val names = listOf("2", "١", "a", "10", "۹", "عربي", "١٠", "a٠", "a1")
+        for (a in names) for (b in names) for (c in names) {
+            if (order.compare(a, b) < 0 && order.compare(b, c) < 0) {
+                assertTrue(order.compare(a, c) < 0)
+            }
+        }
+    }
+
     @Test fun t05_keepBothNumbersBeforeExtension() {
         val existing = mutableSetOf("song.mp3", "song (1).mp3")
         assertEquals("song (2).mp3", FileNames.keepBothName("song.mp3") { it in existing })

@@ -253,12 +253,14 @@ interface IndexDao {
     @Query("SELECT COUNT(*) FROM index_entries WHERE sourceId = :sourceId")
     suspend fun countForSource(sourceId: String): Int
 
-    /** Term prefilter with a bound parameter (never concatenated SQL). */
-    @Query("SELECT * FROM index_entries WHERE searchKey LIKE '%' || :term || '%' ESCAPE '\\' AND sourceId IN (:sources) LIMIT :limit")
-    suspend fun byTerm(term: String, sources: List<String>, limit: Int): List<IndexedEntryEntity>
-
-    @Query("SELECT * FROM index_entries WHERE isDir = 0 AND sourceId IN (:sources) AND (:minModified IS NULL OR modified >= :minModified) ORDER BY modified DESC LIMIT :limit")
-    suspend fun files(sources: List<String>, minModified: Long?, limit: Int): List<IndexedEntryEntity>
+    /** Stream newest first. A limit before applying type/date/size filters drops valid older files. */
+    @Query("""
+        SELECT refKey, name, searchKey, path, mime, size, modified, isDir FROM index_entries
+        WHERE sourceId IN (:sources) AND (
+            (:term IS NULL AND isDir = 0) OR searchKey LIKE '%' || :term || '%' ESCAPE '\'
+        ) ORDER BY modified DESC
+    """)
+    fun searchCursor(sources: List<String>, term: String?): android.database.Cursor
 
     @Query("SELECT * FROM index_entries WHERE isDir = 0 AND sourceId IN (:sources) ORDER BY modified DESC LIMIT :limit")
     fun observeRecent(sources: List<String>, limit: Int): Flow<List<IndexedEntryEntity>>

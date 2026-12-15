@@ -69,6 +69,8 @@ import net.iegy.mofile.ui.components.SectionTitle
 import net.iegy.mofile.ui.openInBrowser
 import net.iegy.mofile.ui.trashEntries
 
+private enum class FileFilter { LARGEST, LARGE, OLD_DOWNLOADS }
+
 /** S09: space by place, largest folders/files, old downloads and confirmed duplicates. Every row opens for review. */
 @Composable
 fun SpaceScreen() {
@@ -80,6 +82,7 @@ fun SpaceScreen() {
     val sources by c.sources.sources.collectAsState(initial = emptyList())
     val granted = sources.filter { it.accessState == AccessState.GRANTED }
     val idx by c.indexer.state.collectAsState()
+    var filter by remember { mutableStateOf(FileFilter.LARGEST) }
     var only by remember { mutableStateOf<String?>(null) }
     var view by remember { mutableStateOf<SpaceView?>(null) }
     var caps by remember { mutableStateOf<Map<String, Capacity>>(emptyMap()) }
@@ -162,14 +165,22 @@ fun SpaceScreen() {
                     modifier = Modifier.clickable { v.folderKeys[f.path]?.let { NodeRef.fromKey(it) }?.let { c.openInBrowser(nav, it, fromSearch = true) } },
                 )
             }
-            item { SectionTitle(stringResource(R.string.space_largest_files)) }
-            items(v.report.largestFiles.take(10), key = { "l" + it.key }) { f -> FileLine(v, f) { openFile(f) } }
-            item { SectionTitle(stringResource(R.string.space_large, prefs.largeMb)) }
-            if (v.report.largeFiles.isEmpty()) item { Text(stringResource(R.string.space_none), Modifier.padding(horizontal = 16.dp)) }
-            items(v.report.largeFiles.take(20), key = { "g" + it.key }) { f -> FileLine(v, f) { openFile(f) } }
-            item { SectionTitle(stringResource(R.string.space_old_downloads, prefs.oldDays)) }
-            if (v.report.oldDownloads.isEmpty()) item { Text(stringResource(R.string.space_none), Modifier.padding(horizontal = 16.dp)) }
-            items(v.report.oldDownloads.take(20), key = { "o" + it.key }) { f -> FileLine(v, f, showDate = true) { openFile(f) } }
+            item {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(filter == FileFilter.LARGEST, { filter = FileFilter.LARGEST }, { Text(stringResource(R.string.space_largest_files)) })
+                    FilterChip(filter == FileFilter.LARGE, { filter = FileFilter.LARGE }, { Text(stringResource(R.string.space_large, prefs.largeMb)) })
+                    FilterChip(filter == FileFilter.OLD_DOWNLOADS, { filter = FileFilter.OLD_DOWNLOADS }, { Text(stringResource(R.string.space_old_downloads, prefs.oldDays)) })
+                }
+            }
+            val files = when (filter) {
+                FileFilter.LARGEST -> v.report.largestFiles
+                FileFilter.LARGE -> v.report.largeFiles
+                FileFilter.OLD_DOWNLOADS -> v.report.oldDownloads
+            }
+            if (files.isEmpty()) item { Text(stringResource(R.string.space_none), Modifier.padding(horizontal = 16.dp)) }
+            items(files, key = { "file-" + it.key }) { f ->
+                FileLine(v, f, showDate = filter == FileFilter.OLD_DOWNLOADS) { openFile(f) }
+            }
             item {
                 SectionTitle(stringResource(R.string.space_duplicates))
                 Column(Modifier.padding(horizontal = 16.dp)) {

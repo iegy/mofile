@@ -238,12 +238,12 @@
     <string name="space_no_places">لا يوجد ما يُحلل بعد</string>
     <string name="space_device_note">مساحة الجهاز كما يبلغ عنها النظام</string>
     <string name="space_capacity_unknown">السعة غير معروفة لهذا المكان</string>
-    <string name="space_scope">بناءً على %1$s ملف مفهرس (%2$s)، آخر فحص %3$s</string>
+    <string name="space_scope">بناءً على %1$s ملف مفهرس (%2$s)، وقت التقرير %3$s</string>
     <string name="space_unknown_sizes">%d ملف بدون حجم معروف ولم تُحسب.</string>
     <string name="space_partial">لم تكتمل الفهرسة لكل الأماكن، لذلك قد تكون الأرقام ناقصة.</string>
     <string name="space_largest_folders">أكبر المجلدات</string>
     <string name="space_largest_files">أكبر الملفات</string>
-    <string name="space_large">ملفات أكبر من %d ميجابايت</string>
+    <string name="space_large">ملفات بحجم %d ميجابايت أو أكثر</string>
     <string name="space_old_downloads">تنزيلات أقدم من %d يوم</string>
     <string name="space_none">لا يوجد</string>
     <string name="space_duplicates">الملفات المكررة</string>
@@ -401,7 +401,7 @@
     <string name="sc_hidden">الملفات المخفية</string>
     <string name="sc_space">توفير المساحة</string>
     <string name="large_frees_fmt">حجم المحدد %1$s</string>
-    <string name="large_over_fmt">أكبر من %1$s</string>
+    <string name="large_over_fmt">%1$s أو أكثر</string>
     <string name="large_none">لا توجد ملفات كبيرة</string>
     <string name="large_none_body">لا يوجد ما يتجاوز هذا الحجم. جرّب حدًا أصغر.</string>
     <string name="large_summary_fmt">%1$s ملف · %2$s</string>

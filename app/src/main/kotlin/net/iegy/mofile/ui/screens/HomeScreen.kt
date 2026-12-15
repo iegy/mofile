@@ -275,14 +275,18 @@ fun HomeScreen() {
                 }
             }
 
-            // Places
+            // Keep additional grants accessible without listing the storage cards twice.
             if (sources.isNotEmpty()) {
+                val additional = sources.filterNot { it in cards }
                 item(key = "places-title") {
-                    SectionHeader(stringResource(R.string.home_places)) {
-                        TextButton(pick) { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.add_folder)) }
+                    if (additional.isNotEmpty()) SectionHeader(stringResource(R.string.home_places))
+                    TextButton(pick, Modifier.padding(horizontal = 16.dp)) {
+                        Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.add_folder))
                     }
                 }
-                items(sources, key = { "place-" + it.id }) { s ->
+                items(additional, key = { "place-" + it.id }) { s ->
                     PlaceRow(s, caps[s.id], Modifier.animateItem()) {
                         if (s.accessState == AccessState.GRANTED) c.openInBrowser(nav, s.rootRef) else nav.navigate(Routes.SOURCES)
                     }

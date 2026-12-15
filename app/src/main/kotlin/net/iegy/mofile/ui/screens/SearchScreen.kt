@@ -48,6 +48,7 @@ import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.iegy.mofile.R
@@ -119,14 +120,24 @@ fun SearchScreen() {
         if (parsed.isEmpty || ids.isEmpty()) { results = emptyList(); return@LaunchedEffect }
         delay(200)
         busy = true
-        val found = withContext(Dispatchers.Default) {
-            if (ids.isEmpty()) return@withContext emptyList<Pair<Entry, String>>()
-            val term = parsed.chips.filterIsInstance<Chip.Name>().maxByOrNull { it.term.length }?.term
-                ?: parsed.chips.filterIsInstance<Chip.Literal>().firstOrNull()?.phrase?.let { ArabicNormalizer.normalize(it) }
-            val rows = if (term != null) c.db.index().byTerm(likeEscape(term), ids, 20_000) else c.db.index().files(ids, null, 50_000)
-            val byKey = rows.associateBy { it.refKey }
-            val cands = rows.asSequence().map { SearchCandidate(it.refKey, it.originalName, it.searchKey, it.path, it.mime, it.size, it.modified, it.isDir) }
-            SearchEngine.search(cands, parsed, Instant.now(), ZoneId.systemDefault(), limit = 500).mapNotNull { r -> byKey[r.key]?.let { row -> row.toEntry()?.let { it to row.path } } }
+        val query = parsed
+        val found = withContext(Dispatchers.IO) {
+            val term = query.chips.filterIsInstance<Chip.Name>().maxByOrNull { it.term.length }?.term
+                ?: query.chips.filterIsInstance<Chip.Literal>().firstOrNull()?.phrase?.let { ArabicNormalizer.normalize(it) }
+            val ctx = coroutineContext
+            val matches = c.db.index().searchCursor(ids, term?.let(::likeEscape)).use { cursor ->
+                val candidates = sequence {
+                    while (cursor.moveToNext()) {
+                        ctx.ensureActive()
+                        yield(SearchCandidate(cursor.getString(0), cursor.getString(1), cursor.getString(2),
+                            cursor.getString(3), cursor.getString(4), if (cursor.isNull(5)) null else cursor.getLong(5),
+                            if (cursor.isNull(6)) null else cursor.getLong(6), cursor.getInt(7) != 0))
+                    }
+                }
+                SearchEngine.search(candidates, query, Instant.now(), ZoneId.systemDefault(), newestFirst = true)
+            }
+            val byKey = c.db.index().byKeys(matches.map { it.key }).associateBy { it.refKey }
+            matches.mapNotNull { r -> byKey[r.key]?.let { row -> row.toEntry()?.let { it to row.path } } }
         }
         results = found.map { it.first }
         pathOf = found.associate { (e, p) -> e.ref.key() to (p.substringBeforeLast('/', "").ifEmpty { "/" }) }
