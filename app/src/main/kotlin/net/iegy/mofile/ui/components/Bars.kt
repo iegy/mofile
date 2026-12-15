@@ -14,6 +14,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import net.iegy.mofile.R
@@ -46,7 +47,7 @@ fun MoTopBar(
 fun OpsAction() {
     val c = LocalC.current
     val nav = LocalNav.current
-    val active by c.db.operations().observeActiveCount().collectAsState(initial = 0)
+    val active by remember { c.db.operations().observeActiveCount() }.collectAsState(initial = 0)
     IconButton({ nav.navigate(Routes.OPS) { launchSingleTop = true } }) {
         BadgedBox(badge = { if (active > 0) Badge { Text(active.toString()) } }) {
             Icon(Icons.Filled.SwapVert, stringResource(R.string.ops_title))

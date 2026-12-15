@@ -98,8 +98,8 @@ fun SearchScreen() {
     var scope0 by remember { mutableStateOf<String?>(null) } // null = all places
     val sources by c.sources.sources.collectAsState(initial = emptyList())
     val idx by c.indexer.state.collectAsState()
-    val indexCount by c.db.index().observeCount().collectAsState(initial = 0)
-    val filters by c.db.filters().observe().collectAsState(initial = emptyList())
+    val indexCount by remember { c.db.index().observeCount() }.collectAsState(initial = 0)
+    val filters by remember { c.db.filters().observe() }.collectAsState(initial = emptyList())
     val fr = remember { FocusRequester() }
     val granted = sources.filter { it.accessState == AccessState.GRANTED }
 

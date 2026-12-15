@@ -54,7 +54,7 @@ fun TrashScreen() {
     val nav = LocalNav.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val records by c.db.trash().observe().collectAsState(initial = emptyList())
+    val records by remember { c.db.trash().observe() }.collectAsState(initial = emptyList())
     var confirmDelete by remember { mutableStateOf<TrashRecordEntity?>(null) }
     var confirmEmpty by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }

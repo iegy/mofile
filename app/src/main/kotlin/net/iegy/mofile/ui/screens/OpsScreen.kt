@@ -56,7 +56,7 @@ private val ATTENTION = setOf(BatchOutcome.PARTIAL.name, BatchOutcome.FAILED.nam
 @Composable
 fun OpsScreen() {
     val c = LocalC.current
-    val ops by c.db.operations().observe().collectAsState(initial = emptyList())
+    val ops by remember { c.db.operations().observe() }.collectAsState(initial = emptyList())
     val queued by c.ops.queued.collectAsState()
     val progress by c.engine.progress.collectAsState()
     val scope = rememberCoroutineScope()
@@ -151,8 +151,8 @@ private fun OpDetails(opId: String, onDismiss: () -> Unit) {
     val c = LocalC.current
     val nav = LocalNav.current
     val ctx = LocalContext.current
-    val op by c.db.operations().observeOne(opId).collectAsState(initial = null)
-    val items by c.db.operations().observeItems(opId).collectAsState(initial = emptyList())
+    val op by remember(opId) { c.db.operations().observeOne(opId) }.collectAsState(initial = null)
+    val items by remember(opId) { c.db.operations().observeItems(opId) }.collectAsState(initial = emptyList())
     val o = op ?: return
     val top = items.filter { it.parentItemId == null }
     val failed = items.filter { it.state == ItemState.FAILED.name || it.state == ItemState.CANCELLED.name || it.state == ItemState.INTERRUPTED.name }
