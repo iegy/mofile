@@ -9,7 +9,12 @@ import android.os.Build
 import android.os.Environment
 import android.os.LocaleList
 import android.util.Log
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -32,11 +37,14 @@ import net.iegy.mofile.DeviceSupport.c
 import net.iegy.mofile.DeviceSupport.inst
 import net.iegy.mofile.core.model.NodeRef
 import net.iegy.mofile.data.AppLanguage
+import net.iegy.mofile.data.EditLoad
+import net.iegy.mofile.data.SaveOutcome
 import net.iegy.mofile.ui.Routes
 import net.iegy.mofile.ui.screens.BrowserVm
 import net.iegy.mofile.ui.syncLocalRoots
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -231,5 +239,84 @@ class RealFlowsTest {
         val gfx = DeviceSupport.shell("dumpsys gfxinfo ${app.packageName}")
         val summary = gfx.lines().filter { l -> listOf("Total frames", "Janky frames", "percentile", "Slow UI", "Frame deadline missed").any { it in l } }.take(12)
         note("[big] gfxinfo:\n" + summary.joinToString("\n"))
+    }
+
+    /** Open a text file, tap Edit, change it, save; then leave with unsaved changes and discard. */
+    @Test fun editor_editSaveAndDiscard() {
+        val (d, ref) = seed()
+        val f = File(d, "Report 2024.txt")
+        launch().use { sc ->
+            val vm = pane(sc, 0)
+            inst.runOnMainSync { vm.open(ref(d)) }
+            waitFor("list shown") { compose.onAllNodesWithText("Report 2024.txt").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Report 2024.txt").performClick()
+            note("[editor] edit offered: ${waitFor("edit button") { compose.onAllNodes(hasTestTag("viewer_edit")).fetchSemanticsNodes().isNotEmpty() }}ms")
+            compose.onNodeWithTag("viewer_edit").performClick()
+            note("[editor] text loaded: ${waitFor("editor field") { compose.onAllNodes(hasTestTag("editor_field")).fetchSemanticsNodes().isNotEmpty() }}ms")
+            compose.onNodeWithTag("editor_field").performTextReplacement("سطر عربي\nsecond line\n")
+            compose.waitForIdle()
+            shot("editor-1-typed")
+            compose.onNodeWithTag("editor_save").performClick()
+            note("[editor] saved on disk: ${waitFor("saved text on disk") { f.readText() == "سطر عربي\nsecond line\n" }}ms")
+            assertTrue("no temp file left", d.listFiles()!!.none { it.name.endsWith(".mofile-edit") })
+
+            // Unsaved changes: Back asks first; Discard leaves the file as it was.
+            compose.onNodeWithTag("editor_field").performTextReplacement("not saved")
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription(str(R.string.back)).performClick()
+            waitFor("leave dialog") { compose.onAllNodesWithText(str(R.string.editor_leave_title)).fetchSemanticsNodes().isNotEmpty() }
+            shot("editor-2-leave-dialog")
+            compose.onNode(hasText(str(R.string.editor_discard)) and hasAnyAncestor(isDialog())).performClick()
+            compose.waitForIdle()
+            assertEquals("سطر عربي\nsecond line\n", f.readText())
+        }
+    }
+
+    /** The editor's file rules on real storage: BOM kept, binary refused, a file changed elsewhere is not overwritten silently. */
+    @Test fun editor_fileRules() = runBlocking {
+        val (d, ref) = seed()
+        val bomFile = File(d, "bom.txt").apply { writeBytes(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + "hello".toByteArray()) }
+        val r = c.actions.loadForEdit(ref(bomFile)) as EditLoad.Ok
+        assertEquals("hello", r.text)
+        assertTrue(r.bom)
+        assertEquals(SaveOutcome.SAVED, c.actions.saveText(ref(bomFile), "hi", r.bom, r.modified))
+        val b = bomFile.readBytes()
+        assertEquals(listOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte(), 'h'.code.toByte(), 'i'.code.toByte()), b.toList())
+
+        val bin = File(d, "data.txt").apply { writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x00, 0x00)) }
+        assertEquals(EditLoad.NotText, c.actions.loadForEdit(ref(bin)))
+
+        val g = File(d, "shared.txt").apply { writeText("v1") }
+        val opened = c.actions.loadForEdit(ref(g)) as EditLoad.Ok
+        g.writeText("v2 from another app"); g.setLastModified((opened.modified ?: 0L) + 5_000)
+        assertEquals(SaveOutcome.CHANGED, c.actions.saveText(ref(g), "mine", false, opened.modified))
+        assertEquals("v2 from another app", g.readText())
+        assertEquals(SaveOutcome.SAVED, c.actions.saveText(ref(g), "mine", false, opened.modified, force = true))
+        assertEquals("mine", g.readText())
+        note("[editor] file rules ok")
+    }
+
+    /** Large files screen: the seeded 120 MB file is listed, selected and moved to the trash from there. */
+    @Test fun largeFiles_listSelectAndTrash() {
+        val (d, _) = seed()
+        val big = File(d, "old-phone-backup.bin")
+        java.io.RandomAccessFile(big, "rw").use { it.setLength(120L * 1024 * 1024) }
+        val root = runBlocking { c.syncLocalRoots() }.first()
+        val t0 = System.currentTimeMillis()
+        c.indexer.scan(root.id, force = true)
+        waitFor("index finished", 120_000) { c.indexer.state.value[root.id]?.let { it.complete && !it.running && (it.finishedAt ?: 0) >= t0 } == true }
+        note("[large] index finished in ${System.currentTimeMillis() - t0}ms")
+        ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, Routes.LARGE)).use {
+            note("[large] listed: ${waitFor("big file listed", 30_000) { compose.onAllNodesWithText(big.name).fetchSemanticsNodes().isNotEmpty() }}ms")
+            compose.onNodeWithText(big.name).performTouchInput { longClick() }
+            compose.waitForIdle()
+            shot("large-1-selected")
+            compose.onAllNodes(hasText(str(R.string.to_trash)) and hasClickAction())[0].performClick()
+            waitFor("confirm dialog") { compose.onAllNodes(hasText(str(R.string.to_trash)) and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(hasText(str(R.string.to_trash)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+            note("[large] trashed: ${waitFor("file left its folder", 30_000) { !big.exists() }}ms")
+            assertFalse(big.exists())
+            shot("large-2-after")
+        }
     }
 }

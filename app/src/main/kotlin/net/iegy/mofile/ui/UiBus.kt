@@ -31,6 +31,8 @@ class UiBus {
     /** Item to highlight after opening its location. */
     val highlight = MutableStateFlow<String?>(null)
     val viewer = MutableStateFlow<Entry?>(null)
+    /** Text file open in the editor. */
+    val editor = MutableStateFlow<Entry?>(null)
     val dest = MutableStateFlow<DestRequest?>(null)
     /** Selection handed to batch tools (rename, zip). */
     val toolRefs = MutableStateFlow<List<Entry>>(emptyList())

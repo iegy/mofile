@@ -59,6 +59,12 @@ class Indexer(
         jobs[sourceId] = scope.launch(scanDispatcher) { runScan(sourceId) }
     }
 
+    private val launched = HashSet<String>()
+
+    /** The home screen keeps its numbers fresh: one low-priority rescan per place per app start, never more. */
+    @Synchronized
+    fun scanOncePerLaunch(sourceId: String) { if (launched.add(sourceId)) scan(sourceId) }
+
     fun scanAll(force: Boolean = false) {
         scope.launch { sources.all().filter { it.accessState == AccessState.GRANTED }.forEach { scan(it.id, force) } }
     }

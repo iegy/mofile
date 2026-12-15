@@ -56,6 +56,8 @@ class ScreenshotTest {
                     shot(lang, "04-search", Routes.SEARCH)
                     shot(lang, "05-basket", Routes.BASKET)
                     shot(lang, "06-trash", Routes.TRASH)
+                    shot(lang, "11-large-files", Routes.LARGE)
+                    shot(lang, "12-favorites", Routes.FAVORITES)
                 }
                 shot(lang, "07-settings", Routes.SETTINGS)
                 shot(lang, "08-about", Routes.ABOUT)
@@ -148,6 +150,11 @@ class ScreenshotTest {
         txt("Documents/notes.txt", "MoFile demo notes")
         txt("Download/old-notes.txt", "to be trashed")
         File(d, "Download/big-video.bin").outputStream().use { o -> val buf = ByteArray(1 shl 20); repeat(24) { o.write(buf) } }
+        // Large files without writing their bytes (sparse), for the large-files screen.
+        File(d, "Backup").mkdirs()
+        java.io.RandomAccessFile(File(d, "Backup/old-phone.bin"), "rw").use { it.setLength(1_400L * 1024 * 1024) }
+        java.io.RandomAccessFile(File(d, "Download/system-image.iso"), "rw").use { it.setLength(620L * 1024 * 1024) }
+        java.io.RandomAccessFile(File(d, "Download/lecture-recording.bin"), "rw").use { it.setLength(180L * 1024 * 1024) }
         ZipOutputStream(File(d, "Download/photos.zip").outputStream()).use { z ->
             listOf("a.txt", "b/c.txt").forEach { z.putNextEntry(ZipEntry(it)); z.write(it.toByteArray()); z.closeEntry() }
         }
@@ -162,5 +169,8 @@ class ScreenshotTest {
             (c.actions.stat(ref(p)) as? net.iegy.mofile.core.backend.StorageResult.Ok)?.let { c.basket.add(listOf(it.value)) }
         }
         c.trash.trash(listOf(ref("Download/old-notes.txt")))
+        for ((p, label) in listOf("Documents" to "Documents", "Pictures/Trip" to "Trip")) {
+            c.db.destinations().pin(net.iegy.mofile.storage.db.PinnedEntity(ref(p).key(), src.id, label, System.currentTimeMillis()))
+        }
     }
 }

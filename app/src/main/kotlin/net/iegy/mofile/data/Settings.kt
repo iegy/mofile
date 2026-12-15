@@ -29,7 +29,19 @@ data class Prefs(
     val largeMb: Int = 500,
     /** Two browser panes when the window is at least 840dp wide. */
     val twoPane: Boolean = true,
+    /** Home shortcuts the person chose, in their order (names of [HomeShortcut]). */
+    val shortcuts: List<HomeShortcut> = HomeShortcut.DEFAULT,
 )
+
+/** Tiles on the home screen; the person picks which show and in what order. */
+enum class HomeShortcut {
+    FAVORITES, LARGE_FILES, DOWNLOADS, HIDDEN_FILES, TRASH, BASKET, OPERATIONS, SPACE;
+    companion object {
+        val DEFAULT = listOf(FAVORITES, LARGE_FILES, DOWNLOADS, HIDDEN_FILES, TRASH)
+        fun parse(s: String?): List<HomeShortcut> =
+            if (s == null) DEFAULT else s.split(',').mapNotNull { n -> entries.firstOrNull { it.name == n } }.distinct()
+    }
+}
 
 /** Small, synchronous preferences (read at startup for theme/locale). No personal data is stored here. */
 class Settings(context: Context) {
@@ -58,6 +70,7 @@ class Settings(context: Context) {
         oldDays = sp.getInt("oldDays", 90).coerceIn(7, 3650),
         largeMb = sp.getInt("largeMb", 500).coerceIn(10, 100_000),
         twoPane = sp.getBoolean("twoPane", true),
+        shortcuts = HomeShortcut.parse(sp.getString("shortcuts", null)),
     )
 
     fun update(f: (Prefs) -> Prefs) {
@@ -79,6 +92,7 @@ class Settings(context: Context) {
             .putInt("oldDays", n.oldDays)
             .putInt("largeMb", n.largeMb)
             .putBoolean("twoPane", n.twoPane)
+            .putString("shortcuts", n.shortcuts.joinToString(",") { it.name })
             .apply()
         _prefs.value = n
     }

@@ -241,4 +241,12 @@ interface IndexDao {
 
     @Query("SELECT * FROM index_entries WHERE isDir = 0 AND sourceId = :sourceId")
     suspend fun filesOfSource(sourceId: String): List<IndexedEntryEntity>
+
+    /** Name, MIME and size of every indexed file, read row by row (no list of a whole device in memory). Call off the main thread. */
+    @Query("SELECT name, mime, size FROM index_entries WHERE isDir = 0 AND sourceId IN (:sources)")
+    fun fileStatsCursor(sources: List<String>): android.database.Cursor
+
+    /** Largest indexed files first (uses the size index). */
+    @Query("SELECT * FROM index_entries WHERE isDir = 0 AND sourceId IN (:sources) AND size >= :minBytes ORDER BY size DESC LIMIT :limit")
+    suspend fun largest(sources: List<String>, minBytes: Long, limit: Int): List<IndexedEntryEntity>
 }

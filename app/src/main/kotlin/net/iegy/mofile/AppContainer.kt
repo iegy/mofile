@@ -44,6 +44,7 @@ class AppContainer(val app: Application) {
     val archives = net.iegy.mofile.data.ArchiveJobs(scope, zipTools)
     val renameTools = net.iegy.mofile.data.RenameTools(sources, engine)
     val spaceTools = net.iegy.mofile.data.SpaceTools(db, sources)
+    val home = net.iegy.mofile.data.HomeData(db)
 
     init {
         // Reconcile operations interrupted by process death; nothing is resumed automatically.

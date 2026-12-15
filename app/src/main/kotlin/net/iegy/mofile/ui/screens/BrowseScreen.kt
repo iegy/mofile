@@ -39,6 +39,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -120,6 +121,7 @@ import net.iegy.mofile.ui.pinFolder
 import net.iegy.mofile.ui.rememberFolderPicker
 import net.iegy.mofile.ui.renameOne
 import net.iegy.mofile.ui.shareEntries
+import net.iegy.mofile.ui.sendToJisr
 import net.iegy.mofile.ui.trashEntries
 
 /**
@@ -263,6 +265,7 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
                         })
                         DropdownMenuItem({ Text(stringResource(R.string.zip_create)) }, { selMenu = false; zipping = sel })
                         DropdownMenuItem({ Text(stringResource(R.string.share)) }, { selMenu = false; scope.launch { c.shareEntries(ctx, sel) } })
+                        DropdownMenuItem({ Text(stringResource(R.string.send_jisr)) }, { selMenu = false; scope.launch { c.sendToJisr(ctx, sel) } }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Send, null) })
                         HorizontalDivider()
                         DropdownMenuItem(
                             { Text(stringResource(R.string.delete_permanently), color = MaterialTheme.colorScheme.error) },

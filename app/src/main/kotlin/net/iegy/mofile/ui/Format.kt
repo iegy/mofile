@@ -1,5 +1,6 @@
 package net.iegy.mofile.ui
 
+import androidx.compose.ui.graphics.luminance
 import android.content.Context
 import android.text.format.Formatter
 import androidx.compose.material.icons.Icons
@@ -68,4 +69,23 @@ fun categoryLabel(c: Category): Int = when (c) {
     Category.ARCHIVE -> R.string.cat_archives
     Category.APK -> R.string.cat_apk
     Category.OTHER -> R.string.cat_other
+}
+
+/** True when the current theme is dark (follows the app's own theme choice, not only the system). */
+@androidx.compose.runtime.Composable
+fun isDarkUi(): Boolean = androidx.compose.material3.MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+@androidx.compose.runtime.Composable
+fun categoryColor(c: Category): androidx.compose.ui.graphics.Color {
+    val p = when (c) {
+        Category.IMAGE -> net.iegy.mofile.ui.theme.CategoryColors.Images
+        Category.VIDEO -> net.iegy.mofile.ui.theme.CategoryColors.Videos
+        Category.AUDIO -> net.iegy.mofile.ui.theme.CategoryColors.Audio
+        Category.DOCUMENT -> net.iegy.mofile.ui.theme.CategoryColors.Documents
+        Category.ARCHIVE -> net.iegy.mofile.ui.theme.CategoryColors.Archives
+        Category.APK -> net.iegy.mofile.ui.theme.CategoryColors.Apk
+        Category.FOLDER -> net.iegy.mofile.ui.theme.CategoryColors.Folder
+        Category.OTHER -> net.iegy.mofile.ui.theme.CategoryColors.Other
+    }
+    return if (isDarkUi()) p.second else p.first
 }

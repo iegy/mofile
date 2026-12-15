@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -62,6 +64,7 @@ import net.iegy.mofile.core.naming.FileNames
 import net.iegy.mofile.ui.Fmt
 import net.iegy.mofile.ui.LocalC
 import net.iegy.mofile.ui.LocalNav
+import net.iegy.mofile.ui.Routes
 import net.iegy.mofile.ui.categoryIcon
 import net.iegy.mofile.ui.categoryLabel
 import net.iegy.mofile.ui.components.EmptyState
@@ -98,6 +101,8 @@ fun ViewerScreen() {
     var hashJob by remember(e) { mutableStateOf<Job?>(null) }
     var hashing by remember(e) { mutableStateOf(false) }
     var cancelHash by remember(e) { mutableStateOf(false) }
+    // Entries from search or recent files carry no permissions, so ask the storage before offering Edit.
+    var editable by remember(e) { mutableStateOf<Entry?>(null) }
 
     LaunchedEffect(e) {
         model = if (cat == Category.IMAGE || cat == Category.VIDEO) c.actions.imageModel(e) else null
@@ -105,6 +110,8 @@ fun ViewerScreen() {
         if (isText(e)) {
             text = c.actions.textPreview(e.ref)
             textFailed = text == null
+            val fresh = (c.actions.stat(e.ref) as? net.iegy.mofile.core.backend.StorageResult.Ok)?.value
+            editable = fresh?.takeIf { it.caps.canWrite && (it.size ?: 0L) <= net.iegy.mofile.data.EDIT_MAX_BYTES && text != null }
         }
     }
 
@@ -117,6 +124,9 @@ fun ViewerScreen() {
 
     Scaffold(topBar = {
         MoTopBar(e.name, actions = {
+            editable?.let { f ->
+                IconButton({ c.ui.editor.value = f; nav.navigate(Routes.EDITOR) }, Modifier.testTag("viewer_edit")) { Icon(Icons.Filled.Edit, stringResource(R.string.edit)) }
+            }
             IconButton({ scope.launch { c.shareEntries(ctx, listOf(e)) } }) { Icon(Icons.Filled.Share, stringResource(R.string.share)) }
             IconButton({ openWith() }) { Icon(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.open_with)) }
         })

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -62,6 +63,7 @@ import net.iegy.mofile.ui.components.SectionTitle
 import net.iegy.mofile.ui.openEntry
 import net.iegy.mofile.ui.openInBrowser
 import net.iegy.mofile.ui.shareEntries
+import net.iegy.mofile.ui.sendToJisr
 import net.iegy.mofile.ui.trashEntries
 
 fun BasketItemEntity.toEntry(): Entry? = NodeRef.fromKey(refKey)?.let { Entry(it, null, name, isDir, mime, size, modified, Capabilities()) }
@@ -105,6 +107,7 @@ fun BasketScreen() {
                     BarAction(Icons.Filled.ContentCopy, R.string.copy) { go(DestMode.COPY) }
                     BarAction(Icons.AutoMirrored.Filled.DriveFileMove, R.string.move) { go(DestMode.MOVE) }
                     BarAction(Icons.Filled.Share, R.string.share) { scope.launch { c.shareEntries(ctx, items.filter { it.state == "OK" }.mapNotNull { it.toEntry() }) } }
+                    BarAction(Icons.AutoMirrored.Filled.Send, R.string.send_jisr_short) { scope.launch { c.sendToJisr(ctx, items.filter { it.state == "OK" }.mapNotNull { it.toEntry() }) } }
                     BarAction(Icons.Filled.Delete, R.string.to_trash) { confirmTrash = true }
                 }
             }

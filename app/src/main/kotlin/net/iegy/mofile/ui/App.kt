@@ -1,6 +1,11 @@
 package net.iegy.mofile.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -56,6 +61,9 @@ import net.iegy.mofile.ui.screens.BasketScreen
 import net.iegy.mofile.ui.screens.BrowseScreen
 import net.iegy.mofile.ui.screens.BrowserVm
 import net.iegy.mofile.ui.screens.DestinationScreen
+import net.iegy.mofile.ui.screens.EditorScreen
+import net.iegy.mofile.ui.screens.FavoritesScreen
+import net.iegy.mofile.ui.screens.LargeFilesScreen
 import net.iegy.mofile.ui.screens.HomeScreen
 import net.iegy.mofile.ui.screens.LicensesScreen
 import net.iegy.mofile.ui.screens.OpsScreen
@@ -88,9 +96,12 @@ object Routes {
     const val DEST = "dest"
     const val RENAME = "rename"
     const val ZIP = "zip"
+    const val LARGE = "large"
+    const val FAVORITES = "favorites"
+    const val EDITOR = "editor"
     val TOP = listOf(HOME, BROWSE, SPACE)
     /** Screens that may be opened directly from the launch intent (notification, shortcuts, screenshot tests). None acts on files by itself. */
-    val ENTRY = setOf(BROWSE, OPS, BASKET, TRASH, SETTINGS, SOURCES, ABOUT, LICENSES, SPACE, SEARCH)
+    val ENTRY = setOf(BROWSE, OPS, BASKET, TRASH, SETTINGS, SOURCES, ABOUT, LICENSES, SPACE, SEARCH, LARGE, FAVORITES)
 }
 
 /** Switches to a bottom-bar tab, keeping each tab's own back stack and scroll. */
@@ -167,7 +178,15 @@ fun MoFileRoot(c: AppContainer, startRoute: String?, onStartRouteConsumed: () ->
                 }
             },
         ) { pad ->
-            NavHost(nav, startDestination = start, modifier = Modifier.padding(bottom = if ((top && !selecting) || archiveJob != null) pad.calculateBottomPadding() else 0.dp)) {
+            NavHost(
+                nav, startDestination = start,
+                modifier = Modifier.padding(bottom = if ((top && !selecting) || archiveJob != null) pad.calculateBottomPadding() else 0.dp),
+                // Soft fade with a slight zoom: works the same in Arabic and English, and never slides content sideways.
+                enterTransition = { fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.96f) },
+                exitTransition = { fadeOut(tween(160)) },
+                popEnterTransition = { fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 1.03f) },
+                popExitTransition = { fadeOut(tween(160)) + scaleOut(tween(160), targetScale = 0.96f) },
+            ) {
                 composable(Routes.ACCESS) { AccessScreen() }
                 composable(Routes.HOME) { HomeScreen() }
                 composable(Routes.BROWSE) {
@@ -189,6 +208,9 @@ fun MoFileRoot(c: AppContainer, startRoute: String?, onStartRouteConsumed: () ->
                 composable(Routes.DEST) { DestinationScreen() }
                 composable(Routes.RENAME) { RenameScreen() }
                 composable(Routes.ZIP) { ZipBrowseScreen() }
+                composable(Routes.LARGE) { LargeFilesScreen() }
+                composable(Routes.FAVORITES) { FavoritesScreen() }
+                composable(Routes.EDITOR) { EditorScreen() }
             }
         }
     }

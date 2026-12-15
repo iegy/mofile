@@ -59,6 +59,24 @@ suspend fun AppContainer.shareEntries(ctx: Context, entries: List<Entry>) {
     runCatching { ctx.startActivity(i) }.onFailure { ui.message.value = ctx.getString(R.string.err_no_app) }
 }
 
+/** Jisr (the owner's transfer app) receives files through the standard share intents. MoFile itself never uses the network. */
+const val JISR_PACKAGE = "net.iegy.jisr"
+
+fun isJisrInstalled(ctx: Context): Boolean =
+    runCatching { ctx.packageManager.getPackageInfo(JISR_PACKAGE, 0); true }.getOrDefault(false)
+
+/** Hands the selected files straight to Jisr (no chooser). Folders are skipped: Jisr takes files. */
+suspend fun AppContainer.sendToJisr(ctx: Context, entries: List<Entry>) {
+    if (!isJisrInstalled(ctx)) { ui.message.value = ctx.getString(R.string.jisr_missing); return }
+    val files = entries.filter { !it.isDirectory }
+    if (files.isEmpty()) { ui.message.value = ctx.getString(R.string.jisr_files_only); return }
+    val items = files.mapNotNull { e -> actions.contentUri(e)?.let { e to it } }
+    if (items.isEmpty()) { ui.message.value = ctx.getString(R.string.err_unavailable); return }
+    val i = actions.shareIntent(items).setPackage(JISR_PACKAGE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { ctx.startActivity(i) }.onFailure { ui.message.value = ctx.getString(R.string.jisr_missing); return }
+    if (files.size < entries.size) ui.message.value = ctx.getString(R.string.jisr_folders_skipped)
+}
+
 suspend fun AppContainer.addToBasket(ctx: Context, entries: List<Entry>) {
     val r = basket.add(entries)
     ui.message.value = buildString {

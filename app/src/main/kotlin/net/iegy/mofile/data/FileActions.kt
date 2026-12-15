@@ -16,6 +16,7 @@ import net.iegy.mofile.core.model.Source
 import net.iegy.mofile.core.model.SourceKind
 import net.iegy.mofile.core.naming.FileNames
 import net.iegy.mofile.core.util.Hashing
+import net.iegy.mofile.core.util.TextEdit
 import net.iegy.mofile.storage.engine.OperationEngine
 import net.iegy.mofile.storage.repo.SourceRepository
 import net.iegy.mofile.util.ShareProvider
@@ -150,6 +151,75 @@ class FileActions(
         }
     }
 
+    /** Loads a small UTF-8 text file for the editor. Refuses binary or non-UTF-8 content so saving can never mangle it. */
+    suspend fun loadForEdit(ref: NodeRef, maxBytes: Int = EDIT_MAX_BYTES): EditLoad = io {
+        val s = sources.get(ref.sourceId) ?: return@io EditLoad.Failed
+        val b = sources.backend(s)
+        val st = (b.stat(ref) as? StorageResult.Ok)?.value ?: return@io EditLoad.Failed
+        if ((st.size ?: 0L) > maxBytes) return@io EditLoad.TooBig
+        val bytes = (b.openRead(ref) as? StorageResult.Ok)?.value?.use { ins ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            while (true) {
+                val r = ins.read(buf)
+                if (r < 0) break
+                out.write(buf, 0, r)
+                if (out.size() > maxBytes) return@io EditLoad.TooBig
+            }
+            out.toByteArray()
+        } ?: return@io EditLoad.Failed
+        val text = TextEdit.decode(bytes) ?: return@io EditLoad.NotText
+        EditLoad.Ok(text.first, text.second, st.modified)
+    }
+
+    /**
+     * Saves editor text. Local files: written to a temporary file beside the original, then moved over it in one step,
+     * so a failure never leaves half a file. Picked folders: written in place with truncation, and the old bytes are
+     * put back if the write fails. Returns CHANGED when the file was modified by something else since it was opened.
+     */
+    suspend fun saveText(ref: NodeRef, text: String, bom: Boolean, openedModified: Long?, force: Boolean = false): SaveOutcome = io {
+        val s = sources.get(ref.sourceId) ?: return@io SaveOutcome.FAILED
+        val b = sources.backend(s)
+        val st = (b.stat(ref) as? StorageResult.Ok)?.value ?: return@io SaveOutcome.FAILED
+        if (!force && openedModified != null && st.modified != null && st.modified != openedModified) return@io SaveOutcome.CHANGED
+        val bytes = TextEdit.encode(text, bom)
+        try {
+            when (s.kind) {
+                SourceKind.LOCAL_FS -> {
+                    val f = File(ref.id)
+                    val tmp = File(f.parentFile, "." + f.name + ".mofile-edit")
+                    try {
+                        java.io.FileOutputStream(tmp).use { o -> o.write(bytes); o.fd.sync() }
+                        try {
+                            java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                        } catch (e: java.nio.file.AtomicMoveNotSupportedException) {
+                            // Some card file systems cannot swap in one step; the full new text is already safe in tmp.
+                            java.io.FileOutputStream(f, false).use { o -> o.write(bytes); o.fd.sync() }
+                        }
+                    } finally { tmp.delete() }
+                }
+                SourceKind.SAF_TREE -> {
+                    val uri = DocumentsContract.buildDocumentUriUsingTree(Uri.parse(s.grant), ref.id)
+                    val old = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    try {
+                        (context.contentResolver.openOutputStream(uri, "wt") ?: error("no stream")).use { it.write(bytes) }
+                    } catch (e: Exception) {
+                        if (old != null) runCatching { context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(old) } }
+                        throw e
+                    }
+                }
+            }
+            SaveOutcome.SAVED
+        } catch (e: Exception) {
+            SaveOutcome.FAILED
+        }
+    }
+
+    suspend fun modifiedOf(ref: NodeRef): Long? = io {
+        val s = sources.get(ref.sourceId) ?: return@io null
+        (sources.backend(s).stat(ref) as? StorageResult.Ok)?.value?.modified
+    }
+
     /** Model for image loading: a File for local items (fast), otherwise the document URI. */
     suspend fun imageModel(e: Entry): Any? = io {
         val s = sources.get(e.ref.sourceId) ?: return@io null
@@ -165,3 +235,15 @@ class FileActions(
         null -> null
     }
 }
+
+const val EDIT_MAX_BYTES = 512 * 1024
+
+sealed interface EditLoad {
+    data class Ok(val text: String, val bom: Boolean, val modified: Long?) : EditLoad
+    data object TooBig : EditLoad
+    data object NotText : EditLoad
+    data object Failed : EditLoad
+}
+
+enum class SaveOutcome { SAVED, CHANGED, FAILED }
+
