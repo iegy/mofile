@@ -316,13 +316,12 @@ private fun openShortcut(c: AppContainer, nav: NavHostController, sc: HomeShortc
 
 @Composable
 private fun dayLabel(day: Long?): String {
-    val ctx = LocalContext.current
     if (day == null) return stringResource(R.string.date_unknown)
     return when (DayGroups.daysAgo(day, System.currentTimeMillis())) {
         0 -> stringResource(R.string.today)
         1 -> stringResource(R.string.yesterday)
         else -> {
-            val locale = ctx.resources.configuration.locales[0] ?: java.util.Locale.getDefault()
+            val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
             java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, locale).format(java.util.Date(day))
         }
     }
