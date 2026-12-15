@@ -142,6 +142,7 @@ class OperationEngine(
         val sizes = ArrayList<Long?>()
         var truncated = false
         var allSameVolumeMove = kind == OpKind.MOVE
+        val selected = HashSet<String>()
         for (ref in refs.distinctBy { it.key() }) {
             val s = sources.source(ref.sourceId)
             if (s == null) {
@@ -165,6 +166,8 @@ class OperationEngine(
                     items += PlannedItem(ref, ref.id, false, null, null, 0, null, ItemProblem.UNAVAILABLE); continue
                 }
             }
+            val identity = Identity.physicalPath(s, ref)?.let { "path:$it" } ?: Identity.identityKey(s, ref)
+            if (!selected.add(identity)) continue
             if (ref.sourceId != dest.sourceId) allSameVolumeMove = false
             // Relation between source and destination (T04).
             var problem: ItemProblem? = null
@@ -172,7 +175,7 @@ class OperationEngine(
             val srcParentKey = b.ancestors(ref)?.getOrNull(1)?.key()
             if (e.isDirectory) {
                 val inside: Boolean? = when {
-                    srcPath != null && destPath != null -> Identity.isWithin(destPath, srcPath)
+                    srcPath != null && destPath != null -> Identity.isWithin(destPath.lowercase(), srcPath.lowercase())
                     ref.sourceId == dest.sourceId && destAnc != null -> ref.key() in destAnc
                     destSource != null && Identity.authorityOf(s) != Identity.authorityOf(destSource) -> false
                     else -> null
@@ -183,7 +186,7 @@ class OperationEngine(
                     false -> null
                 }
             }
-            val sameFolder = srcParentKey == dest.key() || (srcPath != null && destPath != null && srcPath.substringBeforeLast('/') == destPath)
+            val sameFolder = srcParentKey == dest.key() || (srcPath != null && destPath != null && srcPath.substringBeforeLast('/').equals(destPath, ignoreCase = true))
             if (problem == null && kind == OpKind.MOVE && sameFolder) problem = ItemProblem.SAME_FOLDER
 
             var itemFiles = 0
@@ -290,7 +293,6 @@ class OperationEngine(
 
     suspend fun run(opId: String): RunResult = lane.withLock {
         withContext(Dispatchers.IO) {
-            cancelled.remove(opId)
             val op = ops.get(opId) ?: return@withContext RunResult(opId, BatchOutcome.EMPTY, emptyList())
             var opRow = op.copy(state = BatchOutcome.RUNNING.name, updatedAt = clock())
             ops.updateOp(opRow)
@@ -501,7 +503,7 @@ class OperationEngine(
         }
         // Size check is always done; full re-read when requested and always before a source delete.
         val tempStat = (db.stat(temp.ref) as? StorageResult.Ok)?.value
-        if (tempStat?.size != null && tempStat.size != done.bytes) {
+        if (tempStat == null || (tempStat.size != null && tempStat.size != done.bytes)) {
             deleteOwned(db, temp.ref)
             return to(item.copy(tempKey = null), ItemState.FAILED, ErrorCode.VERIFY_FAILED.name, "size")
         }
@@ -546,7 +548,15 @@ class OperationEngine(
         item = to(item, ItemState.SOURCE_DELETE_PENDING)
         crash("before-source-delete", item)
         val still = (sb.stat(srcRef) as? StorageResult.Ok)?.value
-        if (still == null || still.size != before.size || still.modified != before.modified) {
+        // Providers can lose the renamed entry or return coarse/unknown modification times.
+        // Keep both if either end changed, cannot be read, or cancellation arrived after commit.
+        if (ctx.isCancelled() || hashOf(db, committed.ref, ctx::isCancelled) != done.sha256) {
+            val code = if (ctx.isCancelled()) ErrorCode.CANCELLED else ErrorCode.VERIFY_FAILED
+            return to(item, ItemState.COPIED_SOURCE_REMAINS, code.name, "final destination")
+        }
+        if (still == null || still.isDirectory || still.size != before.size || still.modified != before.modified ||
+            hashOf(sb, srcRef, ctx::isCancelled) != done.sha256 || ctx.isCancelled()
+        ) {
             item = to(item, ItemState.COPIED_SOURCE_REMAINS, ErrorCode.SOURCE_CHANGED.name, null)
             countFile(ctx, item, done.bytes)
             return item
@@ -617,8 +627,8 @@ class OperationEngine(
         return e
     }
 
-    private fun hashOf(b: StorageBackend, ref: NodeRef): String? = when (val r = b.openRead(ref)) {
-        is StorageResult.Ok -> try { r.value.use { Hashing.sha256(it) } } catch (e: Exception) { null }
+    private fun hashOf(b: StorageBackend, ref: NodeRef, cancelled: () -> Boolean = { false }): String? = when (val r = b.openRead(ref)) {
+        is StorageResult.Ok -> try { r.value.use { Hashing.sha256(it, cancelled) } } catch (e: Exception) { null }
         else -> null
     }
 
@@ -741,7 +751,7 @@ class OperationEngine(
         // Remove the source folder only when it is verifiably empty and still the same folder.
         val remaining = (sb.list(srcRef) as? StorageResult.Ok)?.value
         if (remaining == null || remaining.isNotEmpty()) return to(item, ItemState.COPIED_SOURCE_REMAINS, null, "not empty")
-        return when (sb.delete(srcRef)) {
+        return when (sb.deleteEmptyDirectory(srcRef)) {
             is StorageResult.Ok -> to(item, ItemState.DONE)
             else -> to(item, ItemState.COPIED_SOURCE_REMAINS, ErrorCode.ACCESS_DENIED.name, "source delete")
         }
@@ -764,9 +774,11 @@ class OperationEngine(
     // ------------------------------------------------------------ retry / recovery
 
     /** Re-queue only FAILED/CANCELLED items; DONE items are never repeated (T09). */
-    suspend fun prepareRetry(opId: String): Int = withContext(Dispatchers.IO) {
+    suspend fun prepareRetry(opId: String): Int = exclusive {
+        val op = ops.get(opId) ?: return@exclusive 0
+        if (op.destKey == null || op.state == BatchOutcome.RUNNING.name) return@exclusive 0
         val items = ops.items(opId)
-        var n = 0
+        var n = if (op.state == BatchOutcome.INTERRUPTED.name) items.count { it.state == ItemState.QUEUED.name } else 0
         for (i in items) {
             val s = ItemState.valueOf(i.state)
             if ((s == ItemState.FAILED || s == ItemState.CANCELLED) && i.errorCode !in PERMANENT_PROBLEMS) {
@@ -775,7 +787,7 @@ class OperationEngine(
                 n++
             }
         }
-        ops.get(opId)?.let { ops.updateOp(it.copy(state = BatchOutcome.RUNNING.name, updatedAt = clock())) }
+        if (n > 0) ops.updateOp(op.copy(state = BatchOutcome.RUNNING.name, updatedAt = clock()))
         n
     }
 
@@ -783,7 +795,7 @@ class OperationEngine(
      * After process death: reconcile every unfinished item with what is really on storage (T08).
      * Never repeats a pending source delete; leaves the op INTERRUPTED until the user resumes it.
      */
-    suspend fun recover(): List<String> = withContext(Dispatchers.IO) {
+    suspend fun recover(): List<String> = exclusive {
         val touched = ArrayList<String>()
         for (op in ops.runnable()) {
             val isMove = op.kind == OpKind.MOVE.name

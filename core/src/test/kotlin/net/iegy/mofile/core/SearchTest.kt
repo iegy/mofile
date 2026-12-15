@@ -33,6 +33,19 @@ class SearchTest {
         assertTrue(res.any { it.name == "أَحْمَد.txt" })
     }
 
+    @Test fun streamingSearchRanksOlderExactMatchesAndStopsAfterEnoughResults() {
+        val ordered = sequenceOf(cand("xreport.pdf", modified = 3), cand("report.pdf", modified = 2))
+        val result = SearchEngine.search(ordered, QueryParser.parse("report"), Instant.EPOCH, cairo, 1, newestFirst = true)
+        assertEquals("report.pdf", result.single().name)
+        val recent = sequence {
+            yield(cand("other.jpg"))
+            yield(cand("old.mp4"))
+            error("A category query should stop at the display limit")
+        }
+        val videos = SearchEngine.search(recent, QueryParser.parse("videos"), Instant.EPOCH, cairo, 1, newestFirst = true)
+        assertEquals("old.mp4", videos.single().name)
+    }
+
     @Test fun t13_digitsUnified() {
         assertEquals(ArabicNormalizer.normalize("فاتورة ٥٠٠"), ArabicNormalizer.normalize("فاتوره 500"))
         val q = QueryParser.parse("٥٠٠")

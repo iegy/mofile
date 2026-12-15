@@ -94,12 +94,18 @@ object SearchEngine {
     }
 
     /** Sorted results: exact, prefix, contains; then newest. Stable. */
-    fun search(candidates: Sequence<SearchCandidate>, q: ParsedQuery, now: Instant, zone: ZoneId, limit: Int = 500): List<SearchCandidate> {
-        if (q.isEmpty) return emptyList()
-        val buckets = Array(3) { ArrayList<SearchCandidate>() }
+    fun search(
+        candidates: Sequence<SearchCandidate>, q: ParsedQuery, now: Instant, zone: ZoneId,
+        limit: Int = 500, newestFirst: Boolean = false,
+    ): List<SearchCandidate> {
+        if (q.isEmpty || limit <= 0) return emptyList()
+        val best = if (q.chips.any { it is Chip.Name }) MatchRank.EXACT else MatchRank.CONTAINS
+        val buckets = Array(MatchRank.entries.size) { ArrayList<SearchCandidate>() }
         for (c in candidates) {
             val r = matches(c, q, now, zone) ?: continue
-            buckets[r.ordinal].add(c)
+            val bucket = buckets[r.ordinal]
+            if (!newestFirst || bucket.size < limit) bucket.add(c)
+            if (newestFirst && r == best && bucket.size == limit) break
         }
         val cmp = compareByDescending<SearchCandidate> { it.modified ?: Long.MIN_VALUE }
         return buckets.flatMap { it.sortedWith(cmp) }.take(limit)

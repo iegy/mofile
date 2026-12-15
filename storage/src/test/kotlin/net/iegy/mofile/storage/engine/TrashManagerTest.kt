@@ -51,6 +51,18 @@ class TrashManagerTest {
     private fun file(f: File, text: String): File { f.parentFile.mkdirs(); f.writeText(text); return f }
     private val trashDir get() = File(a, TrashManager.TRASH_DIR)
 
+    @Test fun secondRestoreAndPurgeCannotTouchAnAlreadyRestoredFile() = runBlocking {
+        val f = file(File(a, "Docs/keep.txt"), "important")
+        val id = tm.trash(listOf(srcs.ref("a", f))).single().recordId!!
+        assertEquals(RestoreOutcome.RESTORED, tm.restore(id).outcome)
+        assertEquals(RestoreOutcome.MISSING, tm.restore(id).outcome)
+        val movedOut = File(a, TrashManager.trashedName(id, f.name))
+        assertTrue(f.renameTo(movedOut))
+        dao.upsert(dao.map.getValue(id).copy(trashedKey = srcs.ref("a", movedOut).key(), state = TrashManager.STATE_TRASHED))
+        assertEquals(0, tm.deleteForever(listOf(id)))
+        assertEquals("important", movedOut.readText())
+    }
+
     @Test fun trashMovesIntoHiddenFolderWithSidecarAndNomedia() = runBlocking {
         val f = file(File(a, "Docs/report.pdf"), "v1")
         val r = tm.trash(listOf(srcs.ref("a", f))).single()

@@ -22,10 +22,12 @@ import java.nio.file.attribute.BasicFileAttributes
 
 /**
  * Local filesystem backend (full flavor with all-files access, or app-private dirs).
- * Node id = canonical absolute path. Symbolic links are listed but never followed into.
+ * Node id = absolute path under the registered root. Symbolic links are excluded.
  */
 class LocalBackend(private val sourceId: String, rootPath: String) : StorageBackend {
     val root: File = File(rootPath).absoluteFile
+
+    private val canonicalRoot by lazy { root.canonicalFile }
 
     private fun ref(f: File) = NodeRef(sourceId, f.absolutePath)
     fun fileOf(ref: NodeRef): File = File(ref.id)
@@ -46,6 +48,7 @@ class LocalBackend(private val sourceId: String, rootPath: String) : StorageBack
         } catch (e: Exception) {
             return null
         }
+        if (!attrs.isDirectory && !attrs.isRegularFile) return null
         val isDir = attrs.isDirectory
         val parentWritable = dirWritable ?: (f.parentFile?.canWrite() ?: false)
         val writable = dirWritable ?: f.canWrite()
@@ -85,7 +88,19 @@ class LocalBackend(private val sourceId: String, rootPath: String) : StorageBack
         StorageResult.Failure(IoErrors.map(e), e.javaClass.simpleName)
     }
 
-    private fun checkScope(ref: NodeRef): File? = fileOf(ref).takeIf { ref.sourceId == sourceId && inside(it) }
+    private fun checkScope(ref: NodeRef): File? {
+        if (ref.sourceId != sourceId) return null
+        val file = fileOf(ref)
+        if (!inside(file) || file.path != ref.id || file.toPath().normalize() != file.toPath()) return null
+        return try {
+            val expected = canonicalRoot.toPath().resolve(root.toPath().relativize(file.toPath()))
+            file.takeIf { !Files.isSymbolicLink(it.toPath()) && it.canonicalFile.toPath() == expected }
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+    }
 
     override fun list(dir: NodeRef): StorageResult<List<Entry>> = guard {
         val d = checkScope(dir) ?: return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED, "outside source")
@@ -103,6 +118,9 @@ class LocalBackend(private val sourceId: String, rootPath: String) : StorageBack
 
     override fun findChild(dir: NodeRef, name: String): StorageResult<Entry?> = guard {
         val d = checkScope(dir) ?: return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED, "outside source")
+        if (name.isEmpty() || name == "." || name == ".." || '/' in name || '\u0000' in name) {
+            return@guard StorageResult.Failure(ErrorCode.INVALID_NAME)
+        }
         val exact = File(d, name)
         if (Files.exists(exact.toPath(), LinkOption.NOFOLLOW_LINKS)) return@guard StorageResult.Ok(entry(exact, dir))
         // Shared storage is case-insensitive on most devices; report a case-variant as a conflict too.
@@ -138,16 +156,24 @@ class LocalBackend(private val sourceId: String, rootPath: String) : StorageBack
     override fun rename(ref: NodeRef, newName: String): StorageResult<Entry> = guard {
         val f = checkScope(ref) ?: return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED, "outside source")
         if (FileNames.validate(newName) != null) return@guard StorageResult.Failure(ErrorCode.INVALID_NAME, newName)
+        if (f == root) return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED)
         val target = File(f.parentFile, newName)
         val caseOnly = f.name.equals(newName, ignoreCase = true) && f.name != newName
-        if (!caseOnly && Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+        if (Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS) &&
+            (!caseOnly || !Files.isSameFile(f.toPath(), target.toPath()) || f.parentFile?.list()?.contains(newName) == true)
+        ) {
             return@guard StorageResult.Failure(ErrorCode.ALREADY_EXISTS, newName)
         }
         if (caseOnly) {
             // Two-step via a unique temporary name so case-insensitive filesystems never replace anything.
             val tmp = File(f.parentFile, ".mofile-case-" + System.nanoTime())
             Files.move(f.toPath(), tmp.toPath())
-            Files.move(tmp.toPath(), target.toPath())
+            try {
+                Files.move(tmp.toPath(), target.toPath())
+            } catch (e: IOException) {
+                Files.move(tmp.toPath(), f.toPath())
+                throw e
+            }
         } else {
             Files.move(f.toPath(), target.toPath()) // no REPLACE_EXISTING: never overwrite
         }
@@ -157,6 +183,7 @@ class LocalBackend(private val sourceId: String, rootPath: String) : StorageBack
     override fun move(ref: NodeRef, newParent: NodeRef): StorageResult<Entry> = guard {
         val f = checkScope(ref) ?: return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED, "outside source")
         val d = checkScope(newParent) ?: return@guard StorageResult.Unsupported("cross-source move")
+        if (f == root) return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED)
         val target = File(d, f.name)
         if (Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)) return@guard StorageResult.Failure(ErrorCode.ALREADY_EXISTS, f.name)
         try {
@@ -166,6 +193,15 @@ class LocalBackend(private val sourceId: String, rootPath: String) : StorageBack
             return@guard StorageResult.Unsupported("atomic move")
         }
         stat(ref(target))
+    }
+
+    override fun deleteEmptyDirectory(ref: NodeRef): StorageResult<Unit> = guard {
+        val f = checkScope(ref) ?: return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED)
+        if (f == root || !Files.isDirectory(f.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED)
+        }
+        Files.delete(f.toPath())
+        StorageResult.Ok(Unit)
     }
 
     override fun delete(ref: NodeRef): StorageResult<Unit> = guard {
@@ -185,7 +221,7 @@ class LocalBackend(private val sourceId: String, rootPath: String) : StorageBack
     }
 
     override fun freeSpace(ref: NodeRef): Long? = try {
-        fileOf(ref).let { if (it.isDirectory) it else it.parentFile ?: it }.usableSpace.takeIf { it > 0 }
+        checkScope(ref)?.let { if (it.isDirectory) it else it.parentFile ?: it }?.usableSpace?.takeIf { it > 0 }
     } catch (e: Exception) {
         null
     }

@@ -1,5 +1,14 @@
 # Changelog
 
+## Storage and file safety fixes
+
+- Register each grant in one Room transaction. Older duplicate records remain addressable by ID for recovery. Home, search, large files and analysis use one representative per known overlapping root. A picked folder can still be selected on its own.
+- Refresh both sides of transfers and remove obsolete descendants by parent key. Never delete user files to correct an index count.
+- Bound memory for reports and search, group duplicate candidates by size and check their identity and content again before trashing. Only permanent deletion frees trash space.
+- Keep originals when a streamed move cannot be verified. A document provider without atomic empty-directory removal can leave an empty source folder and report a partial move.
+- Protect restored files against repeat restore and purge, keep Undo visible, and guard against delayed navigation results. Improve mixed Arabic and Latin filename sorting.
+- Add JVM regressions and an Android scenario for concurrent registration, overlapping grants, real duplicates, trash and restore.
+
 ## 1.0.0-beta1, build 3 — 2026-12-15 (beta, not stable)
 New, from the owner's review of build 2:
 - New Home: a storage card with an animated usage ring and an Analyze button, category tiles with the size and count of each kind, shortcuts the owner can pick and reorder (favourites, large files, downloads, hidden files, trash, basket, operations, free up space), recent files grouped by day with thumbnails, and the places list.

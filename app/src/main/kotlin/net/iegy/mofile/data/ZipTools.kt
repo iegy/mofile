@@ -1,5 +1,14 @@
 package net.iegy.mofile.data
 
+import java.io.InputStream
+import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipException
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import net.iegy.mofile.core.backend.ErrorCode
 import net.iegy.mofile.core.backend.StorageBackend
 import net.iegy.mofile.core.backend.StorageResult
@@ -12,14 +21,9 @@ import net.iegy.mofile.core.zip.ZipBudget
 import net.iegy.mofile.core.zip.ZipGuard
 import net.iegy.mofile.core.zip.ZipLimits
 import net.iegy.mofile.core.zip.ZipPathCheck
+import net.iegy.mofile.storage.engine.Identity
 import net.iegy.mofile.storage.engine.OperationEngine
 import net.iegy.mofile.storage.repo.SourceRepository
-import java.io.InputStream
-import java.util.UUID
-import java.util.zip.ZipEntry
-import java.util.zip.ZipException
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 
 data class ZipItem(val path: String, val size: Long?, val isDir: Boolean, val rejected: String?)
 data class ZipListing(val items: List<ZipItem>, val unsupported: Boolean, val truncated: Boolean)
@@ -58,21 +62,27 @@ class ZipTools(
             is StorageResult.Failure -> return@exclusive ZipOutcome(false, r.code)
             is StorageResult.Unsupported -> return@exclusive ZipOutcome(false, ErrorCode.UNAVAILABLE)
         }
+        val destination = sources.get(destDir.sourceId)
+        val tempIdentity = destination?.let { Identity.identityKey(it, tmp.ref) }
         var ok = false
         var count = 0
         var code: ErrorCode? = null
         try {
-            val out = (db.openWrite(tmp.ref) as? StorageResult.Ok)?.value ?: return@exclusive ZipOutcome(false, ErrorCode.IO)
+            val out = (db.openWrite(tmp.ref) as? StorageResult.Ok)?.value ?: throw ZipIo(ErrorCode.IO)
             ZipOutputStream(out.buffered()).use { zos ->
                 var bytes = 0L
-                suspend fun add(b: StorageBackend, e: Entry, prefix: String) {
+                val visited = HashSet<NodeRef>()
+                suspend fun add(b: StorageBackend, source: net.iegy.mofile.core.model.Source, e: Entry, prefix: String) {
+                    if (e.ref == tmp.ref || (e.name == tmp.name && Identity.identityKey(source, e.ref) == tempIdentity)) return
+                    if (e.isDirectory && !visited.add(e.ref)) throw ZipIo(ErrorCode.TARGET_INSIDE_SOURCE)
                     if (cancelled()) throw CancelledZip()
                     val path = if (prefix.isEmpty()) e.name else "$prefix/${e.name}"
+                    if (ZipGuard.check(path, limits) is ZipPathCheck.Rejected) throw ZipIo(ErrorCode.INVALID_NAME)
                     if (e.isDirectory) {
                         zos.putNextEntry(ZipEntry("$path/").apply { e.modified?.let { time = it } })
                         zos.closeEntry()
                         val kids = (b.list(e.ref) as? StorageResult.Ok)?.value ?: throw ZipIo(ErrorCode.IO)
-                        for (k in kids) add(b, k, path)
+                        for (k in kids) add(b, source, k, path)
                     } else {
                         zos.putNextEntry(ZipEntry(path).apply { e.modified?.let { time = it } })
                         val ins = (b.openRead(e.ref) as? StorageResult.Ok)?.value ?: throw ZipIo(ErrorCode.NOT_FOUND)
@@ -94,7 +104,7 @@ class ZipTools(
                 for (r in refs) {
                     val b = backendFor(r) ?: throw ZipIo(ErrorCode.ACCESS_DENIED)
                     val e = (b.stat(r) as? StorageResult.Ok)?.value ?: throw ZipIo(ErrorCode.NOT_FOUND)
-                    add(b, e, "")
+                    add(b, sources.get(r.sourceId) ?: throw ZipIo(ErrorCode.ACCESS_DENIED), e, "")
                 }
             }
             ok = true
@@ -116,26 +126,33 @@ class ZipTools(
         ZipOutcome(true, result = final, written = count)
     }
 
-    suspend fun list(zip: Entry): ZipListing {
-        val b = backendFor(zip.ref) ?: return ZipListing(emptyList(), true, false)
-        val ins = (b.openRead(zip.ref) as? StorageResult.Ok)?.value ?: return ZipListing(emptyList(), true, false)
+    suspend fun list(zip: Entry): ZipListing = withContext(Dispatchers.IO) {
+        val b = backendFor(zip.ref) ?: return@withContext ZipListing(emptyList(), true, false)
+        val ins = (b.openRead(zip.ref) as? StorageResult.Ok)?.value ?: return@withContext ZipListing(emptyList(), true, false)
         val items = ArrayList<ZipItem>()
         var unsupported = false
         var truncated = false
         try {
+            val buf = ByteArray(64 * 1024)
+            val budget = ZipBudget(limits)
             ZipInputStream(ins.buffered()).use { z ->
-                while (true) {
+                entries@ while (true) {
                     val e = z.nextEntry ?: break
                     if (items.size >= limits.maxEntries) { truncated = true; break }
                     val check = ZipGuard.check(e.name, limits)
                     items += ZipItem(e.name.trimEnd('/'), e.size.takeIf { it >= 0 }, e.isDirectory, (check as? ZipPathCheck.Rejected)?.reason)
-                    try { z.closeEntry() } catch (_: ZipException) { unsupported = true; break }
+                    while (true) {
+                        ensureActive()
+                        val n = z.read(buf)
+                        if (n < 0) break
+                        if (!budget.onBytes(n.toLong())) { truncated = true; break@entries }
+                    }
                 }
             }
         } catch (_: Exception) {
             unsupported = true
         }
-        return ZipListing(items, unsupported, truncated)
+        ZipListing(items, unsupported, truncated)
     }
 
     /**
@@ -162,6 +179,7 @@ class ZipTools(
         dirs[""] = root.ref
         val budget = ZipBudget(limits)
         val rejected = ArrayList<String>()
+        var partial: NodeRef? = null
         var written = 0
         var code: ErrorCode? = null
         fun dirFor(segments: List<String>): NodeRef? {
@@ -204,8 +222,9 @@ class ZipTools(
                             if (leaf == null) { rejected += path; continue }
                             val f = (db.createExclusive(parent, leaf, FileNames.guessMime(leaf), directory = false) as? StorageResult.Ok)?.value
                             if (f == null) { rejected += path; continue }
+                            partial = f.ref
                             val out = (db.openWrite(f.ref) as? StorageResult.Ok)?.value
-                            if (out == null) { rejected += path; continue }
+                            if (out == null) { code = ErrorCode.IO; break }
                             var over = false
                             out.use { o ->
                                 val buf = ByteArray(64 * 1024)
@@ -219,8 +238,9 @@ class ZipTools(
                                     onBytes(bytes)
                                 }
                             }
-                            if (over) { db.delete(f.ref); code = ErrorCode.TOO_LARGE; break }
-                            if (cancelled()) { db.delete(f.ref); code = ErrorCode.CANCELLED; break }
+                            if (over) { code = ErrorCode.TOO_LARGE; break }
+                            if (cancelled()) { code = ErrorCode.CANCELLED; break }
+                            partial = null
                             written++
                         }
                     }
@@ -231,6 +251,7 @@ class ZipTools(
         } catch (_: Exception) {
             code = code ?: ErrorCode.IO
         }
+        partial?.let { db.delete(it) }
         ZipOutcome(code == null, code, root, written, rejected)
     }
 

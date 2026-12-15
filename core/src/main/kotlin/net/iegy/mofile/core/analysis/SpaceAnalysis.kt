@@ -1,6 +1,7 @@
 package net.iegy.mofile.core.analysis
 
 import net.iegy.mofile.core.util.safeAdd
+import java.util.PriorityQueue
 
 data class ScanFile(val key: String, val parentPath: String, val name: String, val size: Long?, val modified: Long?)
 
@@ -17,39 +18,58 @@ data class SpaceReport(
 )
 
 object SpaceAnalysis {
-    /** Folder usage is attributed to every ancestor path so that "largest folders" is inclusive. */
+    /** Keep only the displayed leaders while streaming the index, even on a phone with 300k files. */
+    private class Leaders<T>(val limit: Int, val order: Comparator<T>) {
+        private val heap = PriorityQueue(order.reversed())
+        fun add(value: T) {
+            if (limit <= 0) return
+            if (heap.size == limit) {
+                if (order.compare(value, heap.peek()) >= 0) return
+                heap.poll()
+            }
+            heap.add(value)
+        }
+        fun sorted() = heap.sortedWith(order)
+    }
+
+    /** Each file contributes once to the total and once to each enclosing folder. */
     fun report(
-        files: List<ScanFile>,
+        files: Iterable<ScanFile>,
         now: Long,
         oldDays: Int = 90,
         largeBytes: Long = 500_000_000L,
         top: Int = 20,
     ): SpaceReport {
-        val folder = HashMap<String, LongArray>() // bytes, files, unknown
+        val folder = HashMap<String, LongArray>()
+        val largest = Leaders(top, compareByDescending<ScanFile> { it.size }.thenBy { it.key })
+        val downloads = Leaders(top, compareBy<ScanFile> { it.modified }.thenBy { it.key })
+        val cutoff = now - oldDays * 86_400_000L
+        var count = 0
+        var unknown = 0
+        var total = 0L
         for (f in files) {
-            var p = f.parentPath.trimEnd('/')
-            val seen = HashSet<String>()
+            count++
+            if (f.size == null) unknown++ else {
+                total = safeAdd(total, f.size)
+                largest.add(f)
+            }
+            if (f.modified != null && f.modified < cutoff && f.parentPath.contains("download", ignoreCase = true)) {
+                downloads.add(f)
+            }
+            var path = f.parentPath.trimEnd('/')
             while (true) {
-                if (!seen.add(p)) break
-                val a = folder.getOrPut(p) { LongArray(3) }
+                val a = folder.getOrPut(path) { LongArray(3) }
                 if (f.size != null) a[0] = safeAdd(a[0], f.size) else a[2]++
                 a[1]++
-                val i = p.lastIndexOf('/')
+                val i = path.lastIndexOf('/')
                 if (i <= 0) break
-                p = p.substring(0, i)
+                path = path.substring(0, i)
             }
         }
-        val cutoff = now - oldDays * 86_400_000L
-        return SpaceReport(
-            scannedFiles = files.size,
-            knownBytes = files.fold(0L) { acc, f -> safeAdd(acc, f.size ?: 0) },
-            unknownSizeFiles = files.count { it.size == null },
-            largestFiles = files.filter { it.size != null }.sortedByDescending { it.size }.take(top),
-            largestFolders = folder.map { (k, v) -> FolderUsage(k, v[0], v[1].toInt(), v[2].toInt()) }.sortedByDescending { it.bytes }.take(top),
-            oldDownloads = files.filter { f ->
-                f.parentPath.lowercase().contains("download") && f.modified != null && f.modified < cutoff
-            }.sortedBy { it.modified },
-            largeFiles = files.filter { (it.size ?: 0) > largeBytes }.sortedByDescending { it.size },
-        )
+        val folders = Leaders(top, compareByDescending<FolderUsage> { it.bytes }.thenBy { it.path })
+        folder.forEach { (path, a) -> folders.add(FolderUsage(path, a[0], a[1].toInt(), a[2].toInt())) }
+        val biggest = largest.sorted()
+        return SpaceReport(count, total, unknown, biggest, folders.sorted(), downloads.sorted(),
+            biggest.filter { (it.size ?: 0) >= largeBytes })
     }
 }

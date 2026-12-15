@@ -30,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,8 +48,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import net.iegy.mofile.R
-import net.iegy.mofile.core.model.AccessState
 import net.iegy.mofile.core.model.Entry
+import net.iegy.mofile.storage.engine.Identity
 import net.iegy.mofile.ui.Fmt
 import net.iegy.mofile.ui.LocalC
 import net.iegy.mofile.ui.LocalNav
@@ -74,18 +73,20 @@ fun LargeFilesScreen() {
     val scope = rememberCoroutineScope()
     val sources by c.sources.sources.collectAsState(initial = emptyList())
     val idx by c.indexer.state.collectAsState()
-    val granted = remember(sources) { sources.filter { it.accessState == AccessState.GRANTED } }
+    val granted = remember(sources) { Identity.coverage(sources) }
     val ids = remember(granted) { granted.map { it.id } }
     val byId = remember(sources) { sources.associateBy { it.id } }
     var minMb by remember { mutableStateOf(100) }
-    var files by remember { mutableStateOf<List<Entry>?>(null) }
-    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var confirm by remember { mutableStateOf(false) }
+    var files by remember(ids, minMb) { mutableStateOf<List<Entry>?>(null) }
+    var selected by remember(ids, minMb) { mutableStateOf<Set<String>>(emptySet()) }
+    var pending by remember { mutableStateOf<List<Entry>?>(null) }
+    var moving by remember { mutableStateOf(false) }
     var reloadTick by remember { mutableStateOf(0) }
     val scanning = ids.any { idx[it]?.running == true }
 
+    LaunchedEffect(ids, minMb) { pending = null }
     LaunchedEffect(ids) { ids.forEach { c.indexer.scanOncePerLaunch(it) } }
-    LaunchedEffect(ids, minMb, reloadTick, scanning) {
+    LaunchedEffect(ids, minMb, reloadTick, scanning, ids.map { idx[it]?.finishedAt }) {
         files = c.home.largest(ids, minMb * 1_000_000L).mapNotNull { it.toEntry() }
         selected = selected.filter { k -> files!!.any { it.ref.key() == k } }.toSet()
     }
@@ -108,11 +109,11 @@ fun LargeFilesScreen() {
                         Text(pluralStringResource(R.plurals.selected_n, chosen.size, chosen.size), style = MaterialTheme.typography.labelLarge)
                         Text(stringResource(R.string.large_frees_fmt, Fmt.size(ctx, chosenBytes)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    OutlinedButton({ scope.launch { c.sendToJisr(ctx, chosen) } }) {
-                        Icon(Icons.AutoMirrored.Filled.Send, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.send_jisr_short))
+                    IconButton({ scope.launch { c.sendToJisr(ctx, chosen) } }) {
+                        Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.send_jisr))
                     }
                     Spacer(Modifier.width(8.dp))
-                    Button({ confirm = true }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)) {
+                    Button({ pending = chosen }, enabled = !moving && chosen.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)) {
                         Icon(Icons.Filled.Delete, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.to_trash))
                     }
                     Spacer(Modifier.width(8.dp))
@@ -155,17 +156,25 @@ fun LargeFilesScreen() {
         }
     }
 
-    if (confirm) ConfirmDialog(
-        stringResource(R.string.large_trash_title),
-        pluralStringResource(R.plurals.large_trash_body, chosen.size, chosen.size, Fmt.size(ctx, chosenBytes)),
-        stringResource(R.string.to_trash), danger = false, onDismiss = { confirm = false },
-    ) {
-        confirm = false
-        val list = chosen
-        scope.launch {
-            c.trashEntries(ctx, list)
-            selected = emptySet()
-            reloadTick++
+    pending?.let { list ->
+        ConfirmDialog(
+            stringResource(R.string.large_trash_title),
+            pluralStringResource(R.plurals.large_trash_body, list.size, list.size, Fmt.size(ctx, list.sumOf { it.size ?: 0L })),
+            stringResource(R.string.to_trash), danger = false, onDismiss = { pending = null },
+        ) {
+            pending = null
+            if (moving) return@ConfirmDialog
+            moving = true
+            c.scope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                try {
+                    val left = c.trashEntries(ctx, list)
+                    if (left.isNotEmpty()) c.ui.message.value = ctx.getString(R.string.space_dup_not_recoverable, left.size)
+                } finally {
+                    selected = emptySet()
+                    moving = false
+                    reloadTick++
+                }
+            }
         }
     }
 }

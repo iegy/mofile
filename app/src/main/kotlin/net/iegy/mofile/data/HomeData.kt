@@ -2,6 +2,7 @@ package net.iegy.mofile.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import net.iegy.mofile.core.util.safeAdd
 import net.iegy.mofile.core.naming.Category
 import net.iegy.mofile.core.naming.FileNames
 import net.iegy.mofile.storage.db.IndexedEntryEntity
@@ -24,7 +25,7 @@ class HomeData(private val db: MoFileDatabase) {
                 val size = if (cur.isNull(2)) 0L else cur.getLong(2)
                 val i = FileNames.category(name, mime, false).ordinal
                 counts[i]++
-                bytes[i] += size
+                bytes[i] = safeAdd(bytes[i], size)
             }
         }
         Category.entries.associateWith { CategoryStat(counts[it.ordinal], bytes[it.ordinal]) }

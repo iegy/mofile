@@ -104,7 +104,9 @@ class TrashManager(
                     (b.rename(moved.ref, prefixed) as? StorageResult.Ok)?.value?.let { moved = it }
                     rec = rec.copy(trashedKey = moved.ref.key(), state = STATE_TRASHED)
                     trash.upsert(rec)
-                    writeSidecar(b, dir.ref, rec, moved.name)
+                    // The Room record already owns the moved item. A full volume can prevent the
+                    // optional reinstall sidecar from being written, without undoing the move.
+                    runCatching { writeSidecar(b, dir.ref, rec, moved.name) }
                     results += TrashResult(ref, e.name, TrashOutcome.TRASHED, id)
                 }
                 is StorageResult.Unsupported -> {
@@ -137,11 +139,20 @@ class TrashManager(
     private fun deleteSidecar(b: StorageBackend, root: NodeRef, id: String) {
         val dir = (b.findChild(root, TRASH_DIR) as? StorageResult.Ok)?.value ?: return
         val f = (b.findChild(dir.ref, id + SIDECAR_SUFFIX) as? StorageResult.Ok)?.value ?: return
-        if (f.name == id + SIDECAR_SUFFIX) b.delete(f.ref)
+        if (!f.isDirectory && f.name == id + SIDECAR_SUFFIX && validId(id)) b.delete(f.ref)
+    }
+
+    private fun validId(id: String) = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
+
+    private fun inTrash(source: Source, b: StorageBackend, item: Entry): Boolean {
+        val dir = (b.findChild(source.rootRef, TRASH_DIR) as? StorageResult.Ok)?.value ?: return false
+        if (!dir.isDirectory || dir.name != TRASH_DIR) return false
+        return (item.parent ?: b.ancestors(item.ref)?.getOrNull(1)) == dir.ref
     }
 
     suspend fun restore(recordId: String, alternative: NodeRef? = null): RestoreResult = engine.exclusive {
         val rec = trash.get(recordId) ?: return@exclusive RestoreResult(recordId, RestoreOutcome.MISSING)
+        if (rec.state != STATE_TRASHED || !validId(recordId)) return@exclusive RestoreResult(recordId, RestoreOutcome.MISSING)
         val trashedRef = NodeRef.fromKey(rec.trashedKey) ?: return@exclusive RestoreResult(recordId, RestoreOutcome.MISSING)
         val p = granted(trashedRef) ?: return@exclusive RestoreResult(recordId, RestoreOutcome.FAILED, code = ErrorCode.ACCESS_DENIED)
         val (source, b) = p
@@ -149,6 +160,9 @@ class TrashManager(
         if (item == null) {
             trash.setState(recordId, STATE_MISSING)
             return@exclusive RestoreResult(recordId, RestoreOutcome.MISSING)
+        }
+        if (source.id != rec.sourceId || !inTrash(source, b, item) || item.isDirectory != rec.isDir) {
+            return@exclusive RestoreResult(recordId, RestoreOutcome.FAILED, code = ErrorCode.SOURCE_CHANGED)
         }
         val dest: NodeRef = alternative ?: NodeRef.fromKey(rec.originalParentKey)
             ?.takeIf { (b.stat(it) as? StorageResult.Ok)?.value?.isDirectory == true }
@@ -186,7 +200,9 @@ class TrashManager(
             val e = (p.second.stat(ref) as? StorageResult.Ok)?.value
             // Only delete what is still inside MoFile trash under the name we gave it.
             if (e == null) { trash.setState(id, STATE_MISSING); continue }
-            if (!e.name.startsWith(id.take(8))) continue
+            if (!validId(id) || rec.sourceId != p.first.id || e.isDirectory != rec.isDir ||
+                !e.name.startsWith(id.take(8) + "-") || !inTrash(p.first, p.second, e)
+            ) continue
             if (p.second.delete(ref) is StorageResult.Ok) {
                 trash.setState(id, STATE_DELETED)
                 deleteSidecar(p.second, p.first.rootRef, id)
@@ -225,8 +241,14 @@ class TrashManager(
                 STATE_TRASHED, STATE_RESTORING -> {
                     val ref = NodeRef.fromKey(r.trashedKey)
                     val p = ref?.let { granted(it) } ?: continue
-                    if (p.second.stat(ref) !is StorageResult.Ok) trash.setState(r.id, STATE_MISSING)
-                    else if (r.state == STATE_RESTORING) trash.setState(r.id, STATE_TRASHED)
+                    when (val st = p.second.stat(ref)) {
+                        is StorageResult.Failure -> if (st.code == ErrorCode.NOT_FOUND) trash.setState(r.id, STATE_MISSING)
+                        is StorageResult.Ok -> if (r.state == STATE_RESTORING) {
+                            // A crash after moving out must never make a restored file eligible for purge.
+                            trash.setState(r.id, if (inTrash(p.first, p.second, st.value)) STATE_TRASHED else STATE_RESTORED)
+                        }
+                        else -> Unit
+                    }
                 }
                 STATE_MOVING -> trash.setState(r.id, STATE_MISSING) // unknown outcome: user can check the original folder
             }
@@ -242,11 +264,24 @@ class TrashManager(
         val entries = (b.list(dir.ref) as? StorageResult.Ok)?.value ?: return@exclusive 0
         var n = 0
         for (f in entries.filter { it.name.endsWith(SIDECAR_SUFFIX) && !it.isDirectory && (it.size ?: 0) < 64_000 }) {
-            val text = (b.openRead(f.ref) as? StorageResult.Ok)?.value?.use { it.readBytes().decodeToString() } ?: continue
+            val text = runCatching {
+                (b.openRead(f.ref) as? StorageResult.Ok)?.value?.use { input ->
+                    val data = ByteArray(64_000)
+                    var size = 0
+                    while (size < data.size) {
+                        val n = input.read(data, size, data.size - size)
+                        if (n < 0) return@use String(data, 0, size, Charsets.UTF_8)
+                        if (n == 0) break
+                        size += n
+                    }
+                    null
+                }
+            }.getOrNull() ?: continue
             val m = MiniJson.read(text) ?: continue
             val id = m["id"] as? String ?: continue
-            if (trash.get(id) != null) continue
+            if (!validId(id) || f.name != id + SIDECAR_SUFFIX || trash.get(id) != null) continue
             val trashedName = m["trashedName"] as? String ?: continue
+            if (!trashedName.startsWith(id.take(8) + "-")) continue
             val item = entries.firstOrNull { it.name == trashedName } ?: continue
             val parentKey = (m["originalParentKey"] as? String)?.takeIf { NodeRef.fromKey(it)?.sourceId == s.id } ?: ""
             trash.upsert(

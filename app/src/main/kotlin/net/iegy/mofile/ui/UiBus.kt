@@ -47,6 +47,7 @@ class UiBus {
     val selecting = MutableStateFlow(false)
 
     /** A folder whose contents changed from work that outlives the screen (key, time); open panes showing it reload. */
+    val transfers = MutableStateFlow(0L)
     val changed = MutableStateFlow<Pair<String, Long>?>(null)
     fun folderChanged(ref: NodeRef) { changed.value = ref.key() to System.nanoTime() }
 

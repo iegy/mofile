@@ -40,7 +40,7 @@ class SafBackend(
         val id = c.getString(0)
         val name = c.getString(1) ?: id
         val mime = c.getString(2)
-        val size = if (c.isNull(3)) null else c.getLong(3)
+        val size = if (c.isNull(3)) null else c.getLong(3).takeIf { it >= 0 }
         val modified = if (c.isNull(4)) null else c.getLong(4).takeIf { it > 0 }
         val flags = if (c.isNull(5)) 0 else c.getInt(5)
         val isDir = mime == Document.MIME_TYPE_DIR
@@ -78,7 +78,16 @@ class SafBackend(
         val out = ArrayList<Entry>()
         val c = resolver.query(uri, PROJECTION, null, null, null, cancel)
             ?: return@guard StorageResult.Failure(ErrorCode.UNAVAILABLE, "null cursor")
-        c.use { while (it.moveToNext()) out += entryFrom(it, dir) }
+        val seen = hashSetOf(dir.id, rootDocId)
+        c.use {
+            if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING)) {
+                return@guard StorageResult.Failure(ErrorCode.UNAVAILABLE, "loading")
+            }
+            while (it.moveToNext()) {
+                val id = it.getString(0) ?: continue
+                if (id.isNotEmpty() && seen.add(id)) out += entryFrom(it, dir)
+            }
+        }
         StorageResult.Ok(out)
     }
 

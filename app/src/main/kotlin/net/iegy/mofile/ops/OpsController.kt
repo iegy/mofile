@@ -12,6 +12,7 @@ import net.iegy.mofile.AppContainer
 import net.iegy.mofile.core.model.NodeRef
 import net.iegy.mofile.core.ops.BatchOutcome
 import net.iegy.mofile.core.ops.ItemState
+import net.iegy.mofile.core.ops.OpKind
 import net.iegy.mofile.storage.engine.RunResult
 
 /**
@@ -79,7 +80,27 @@ class OpsController(private val app: Application, private val c: AppContainer) {
     internal suspend fun onResult(r: RunResult) {
         c.basket.retarget(r.moved)
         val op = c.db.operations().get(r.opId)
-        op?.destKey?.let { NodeRef.fromKey(it) }?.let { runCatching { c.indexer.refreshFolder(it) } }
+        val dest = op?.destKey?.let { NodeRef.fromKey(it) }
+        if (op?.kind == OpKind.MOVE.name) {
+            // A partial folder transfer can also have moved some children.
+            val items = c.db.operations().items(r.opId)
+            val moved = items.filter { it.state == ItemState.DONE.name && it.parentItemId == null }.map { it.srcKey }
+            val oldRows = moved.chunked(500).flatMap { c.db.index().byKeys(it) }
+            for (key in oldRows.mapNotNull { it.parentKey }.distinct()) {
+                val parent = NodeRef.fromKey(key) ?: continue
+                runCatching { c.indexer.refreshFolder(parent) }
+            }
+            // Also catch an in-flight walk that had not indexed the old parent yet.
+            if (oldRows.size != moved.size || r.outcome != BatchOutcome.DONE) {
+                items.mapNotNull { NodeRef.fromKey(it.srcKey)?.sourceId }.distinct()
+                    .forEach { c.indexer.scan(it, force = true) }
+            }
+        }
+        if (dest != null) {
+            runCatching { c.indexer.refreshFolder(dest) }
+            c.ui.folderChanged(dest)
+        }
+        if (r.moved.isNotEmpty()) c.ui.transfers.value = System.nanoTime()
         _results.tryEmit(r)
     }
 }
