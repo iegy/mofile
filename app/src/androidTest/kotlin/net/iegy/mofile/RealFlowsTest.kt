@@ -214,7 +214,7 @@ class RealFlowsTest {
             note("[big] listed 3000 entries in ${System.currentTimeMillis() - t1}ms")
             waitFor("first row") { compose.onAllNodesWithText("file_0000.txt").fetchSemanticsNodes().isNotEmpty() }
             note("[big] first row visible after ${System.currentTimeMillis() - t1}ms")
-            val list = compose.onAllNodes(androidx.compose.ui.test.hasScrollAction())[0]
+            val list = compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction())[0]
             repeat(12) { list.performTouchInput { swipeUp(durationMillis = 120) } }
             repeat(6) { list.performTouchInput { swipeDown(durationMillis = 120) } }
             compose.waitForIdle()
