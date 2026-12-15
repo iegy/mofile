@@ -13,4 +13,6 @@
 
 Design choices that serve these targets: lists are lazy; folder listing runs off the main thread; the index is built in the background and Home never waits for it; search runs on the index with a 200 ms debounce; thumbnail cache size is configurable (16–1024 MB).
 
+Emulator only (Android 14 AVD, `RealFlowsTest.largeFolder_opensAndScrolls`, build `0d9e259`): a folder of 3000 files (300 JPEGs) lists in ~650 ms and shows its first row after ~1.1 s. The emulator's software GPU makes frame timing meaningless (GPU P90 ~5 s), so scroll smoothness is still NOT MEASURED.
+
 To measure: build a profileable release-like variant, use Macrobenchmark on a mid-range 6 GB / 60 Hz phone, 3 warm-up rounds then 30 runs per scenario, report P50/P95 and keep traces. Do not use emulator numbers.
