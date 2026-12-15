@@ -1,0 +1,46 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuite name="net.iegy.mofile.DeviceFlowsTest" tests="14" failures="0" errors="0" skipped="12" time="44.857" timestamp="2026-12-15T07:18:59" hostname="localhost">
+  <properties>
+    <property name="device" value="emulator-5554 - 14" />
+    <property name="flavor" value="scoped" />
+    <property name="project" value=":app" />
+  </properties>
+  <testcase name="copyFromThreeFoldersMatchesBytes" classname="net.iegy.mofile.DeviceFlowsTest" time="0.027">
+    <skipped />
+  </testcase>
+  <testcase name="t04_copyIntoOwnChildIsRefused" classname="net.iegy.mofile.DeviceFlowsTest" time="0.003">
+    <skipped />
+  </testcase>
+  <testcase name="t10_restoreToChosenFolderKeepsBoth" classname="net.iegy.mofile.DeviceFlowsTest" time="0.001">
+    <skipped />
+  </testcase>
+  <testcase name="moveRemovesSourceOnlyAfterCopy" classname="net.iegy.mofile.DeviceFlowsTest" time="0.001">
+    <skipped />
+  </testcase>
+  <testcase name="t05_conflictKeepsBoth" classname="net.iegy.mofile.DeviceFlowsTest" time="0.001">
+    <skipped />
+  </testcase>
+  <testcase name="t03_basketHoldsFourReferencesOnly" classname="net.iegy.mofile.DeviceFlowsTest" time="0.001">
+    <skipped />
+  </testcase>
+  <testcase name="trashSurvivesReconcile" classname="net.iegy.mofile.DeviceFlowsTest" time="0.001">
+    <skipped />
+  </testcase>
+  <testcase name="t20_twoPanesOnlyOnWideWindowsAndWhenTurnedOn" classname="net.iegy.mofile.PaneTest" time="10.038" />
+  <testcase name="t20_independentHistoryQuickSwitchAndRotation" classname="net.iegy.mofile.PaneTest" time="1.566">
+    <skipped />
+  </testcase>
+  <testcase name="largeFolder_opensAndScrolls" classname="net.iegy.mofile.RealFlowsTest" time="0.004">
+    <skipped />
+  </testcase>
+  <testcase name="phone_renameAndZipThroughTheMenus" classname="net.iegy.mofile.RealFlowsTest" time="0.028">
+    <skipped />
+  </testcase>
+  <testcase name="tabletLandscapeTwoPanes_renameAndZip" classname="net.iegy.mofile.RealFlowsTest" time="0.026">
+    <skipped />
+  </testcase>
+  <testcase name="tablet_renameAndZipThroughTheMenus" classname="net.iegy.mofile.RealFlowsTest" time="0.0">
+    <skipped />
+  </testcase>
+  <testcase name="captureMainScreens" classname="net.iegy.mofile.ScreenshotTest" time="32.727" />
+</testsuite>
