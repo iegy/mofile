@@ -119,6 +119,7 @@ jobs:
             if [ -n "$TEST_CLASS" ]; then ./gradlew --no-daemon "-Pandroid.testInstrumentationRunnerArguments.class=net.iegy.mofile.$TEST_CLASS" :app:connectedFullDebugAndroidTest || touch device-tests-failed; else ./gradlew --no-daemon -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true :app:connectedScopedDebugAndroidTest :app:connectedFullDebugAndroidTest || touch device-tests-failed; fi
             mkdir -p screens
             adb logcat -d -v time | tail -n 20000 > screens/logcat.txt || true
+            adb logcat -d -v time -s RealFlows:I TestRunner:E > screens/realflows.txt || true
             adb logcat -d -b crash -v time > screens/logcat-crash.txt || true
             adb pull /sdcard/Android/data/net.iegy.mofile.scoped/files/screens screens/scoped || true
             adb pull /sdcard/Android/data/net.iegy.mofile/files/screens screens/full || true
