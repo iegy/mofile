@@ -27,10 +27,11 @@ Last updated: 2026-12-15 · version **1.0.0-beta1, build 3** (beta, not stable)
 - **Measured on the emulator (Android 14), not a phone:** a folder of 3000 files lists in about 0.65 s and its first row shows after about 1.1 s; rename inside it works. Scroll smoothness can't be judged on this emulator (software GPU, GPU frame times in seconds), so it still needs a real phone.
 
 ## Last tested
-- CI (every push): unit tests (core 25, storage 25), lint for both flavors, assemble debug + release (unsigned) APKs and AABs, merged-manifest permission check — all green.
-- Emulator (Android 14, API 34, run on `0d9e259`): full flavor 14 device tests passed (incl. the 4 `RealFlowsTest` flows), scoped flavor 14 run with 12 full-only tests skipped and 2 passed; screenshots in English and Arabic for both flavors.
+- CI (every push): unit tests (core 39, storage 25), lint for both flavors, assemble debug + release (unsigned) APKs and AABs, merged-manifest permission check — all green.
+- Emulator (Android 14, API 34, run 49503728739 on `9e0f313`): full flavor 17 device tests passed (incl. the editor and large-files flows), scoped flavor 17 run with 15 full-only tests skipped and 2 passed; screenshots in English and Arabic for both flavors.
 
 ## Not done / open
+- Build 3 features (new Home, large files, favourites, text editor, Send with Jisr) are checked on the emulator only. Send with Jisr was not tried with Jisr installed (the emulator has no Jisr).
 - Only one quick owner test on a real phone so far; the fixes above are verified on the emulator only. No performance measurement on a reference phone (see PERFORMANCE.md).
 - ZIP create/extract run in the app process, not in the foreground service, so Android can stop them if the app is left in the background for long.
 - Release builds are **unsigned** (no owner key in CI); only debug APKs are installable.
