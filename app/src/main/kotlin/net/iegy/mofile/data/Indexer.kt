@@ -82,12 +82,17 @@ class Indexer(
         queue.add(s.rootRef to "")
         var scanned = 0
         var complete = true
+        // A folder Android keeps closed (Android/data on recent versions) must not stop old rows from being cleaned,
+        // or deleted files would stay in Home, search and large files forever. Only a cut-short walk keeps them.
+        var truncated = false
+        var rootListed = false
         val batch = ArrayList<IndexedEntryEntity>(BATCH)
         publish(sourceId, IndexState(true, 0, _state.value[sourceId]?.finishedAt, false))
         while (queue.isNotEmpty() && coroutineContext.isActive) {
             val (dir, prefix) = queue.removeFirst()
             val children = (b.list(dir) as? StorageResult.Ok)?.value
             if (children == null) { complete = false; continue }
+            if (dir == s.rootRef) rootListed = true
             for (c in children) {
                 if (c.isDirectory && c.name == TrashManager.TRASH_DIR) continue
                 val path = if (prefix.isEmpty()) c.name else "$prefix/${c.name}"
@@ -99,12 +104,12 @@ class Indexer(
                     db.index().upsert(batch.toList()); batch.clear()
                     publish(sourceId, IndexState(true, scanned, _state.value[sourceId]?.finishedAt, false))
                 }
-                if (scanned >= maxEntries) { complete = false; queue.clear(); break }
+                if (scanned >= maxEntries) { complete = false; truncated = true; queue.clear(); break }
             }
         }
         if (batch.isNotEmpty()) db.index().upsert(batch)
         val finished = coroutineContext.isActive
-        if (finished && complete) db.index().deleteStale(sourceId, gen)
+        if (finished && rootListed && !truncated) db.index().deleteStale(sourceId, gen)
         publish(sourceId, IndexState(false, scanned, if (finished) System.currentTimeMillis() else _state.value[sourceId]?.finishedAt, finished && complete))
     }
 

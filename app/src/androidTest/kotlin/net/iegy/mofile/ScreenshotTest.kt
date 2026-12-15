@@ -161,8 +161,10 @@ class ScreenshotTest {
         c.syncLocalRoots()
         val src = c.sources.all().first { it.kind == SourceKind.LOCAL_FS }
         demoSourceId = src.id
+        withTimeoutOrNull(60_000) { while (c.indexer.state.value[src.id]?.running == true) delay(300) }
+        val t0 = System.currentTimeMillis()
         c.indexer.scan(src.id, force = true)
-        withTimeoutOrNull(60_000) { while (c.indexer.state.value[src.id]?.complete != true) delay(300) }
+        withTimeoutOrNull(60_000) { while (c.indexer.state.value[src.id]?.let { !it.running && (it.finishedAt ?: 0) >= t0 } != true) delay(300) }
         fun ref(path: String) = NodeRef(src.id, File(d, path).absolutePath)
         c.basket.clear()
         listOf("Pictures/Trip/beach.png", "Documents/Invoice 2026.pdf", "Download/photos.zip").forEach { p ->

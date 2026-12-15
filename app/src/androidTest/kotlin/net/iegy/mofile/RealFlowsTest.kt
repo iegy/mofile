@@ -302,9 +302,11 @@ class RealFlowsTest {
         val big = File(d, "old-phone-backup.bin")
         java.io.RandomAccessFile(big, "rw").use { it.setLength(120L * 1024 * 1024) }
         val root = runBlocking { c.syncLocalRoots() }.first()
+        // A scan already under way may have passed this folder before the file existed: let it end, then scan again.
+        waitFor("earlier scan ended", 120_000) { c.indexer.state.value[root.id]?.running != true }
         val t0 = System.currentTimeMillis()
         c.indexer.scan(root.id, force = true)
-        waitFor("index finished", 120_000) { c.indexer.state.value[root.id]?.let { it.complete && !it.running && (it.finishedAt ?: 0) >= t0 } == true }
+        waitFor("index finished", 120_000) { c.indexer.state.value[root.id]?.let { !it.running && (it.finishedAt ?: 0) >= t0 } == true }
         note("[large] index finished in ${System.currentTimeMillis() - t0}ms")
         ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, Routes.LARGE)).use {
             note("[large] listed: ${waitFor("big file listed", 30_000) { compose.onAllNodesWithText(big.name).fetchSemanticsNodes().isNotEmpty() }}ms")

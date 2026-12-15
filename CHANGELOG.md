@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0-beta1, build 3 — 2026-12-15 (beta, not stable)
+New, from the owner's review of build 2:
+- New Home: a storage card with an animated usage ring and an Analyze button, category tiles with the size and count of each kind, shortcuts the owner can pick and reorder (favourites, large files, downloads, hidden files, trash, basket, operations, free up space), recent files grouped by day with thumbnails, and the places list.
+- Large files screen: size filter (50 MB to 1 GB), select several, see how much space they free, move them to the trash or send them with Jisr.
+- Favourites screen for pinned folders.
+- Text editor for small UTF-8 files (up to 512 KB): local files are saved through a temporary file and swapped in one step, a byte-order mark is kept, binary or non-UTF-8 files are refused, and it warns before overwriting a file another app changed.
+- Send with Jisr: files go to the owner's Jisr app with a temporary read grant, from the selection menu, the basket and the large files screen. MoFile still has no INTERNET permission; only the Jisr package is visible to it.
+- Softer look: rounder shapes, colour per category, fade-and-zoom transitions between screens (the same in Arabic and English).
+
 ## 1.0.0-beta1, build 2 — 2026-12-15 (beta, not stable)
 Fixes from the owner's test on a real phone:
 - Rename, Create ZIP and New folder closed the app as soon as their dialog opened (focus was requested before the dialog window existed). Fixed and covered by `RealFlowsTest`, which drives the real menus on phone, tablet and two-pane layouts.

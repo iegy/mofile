@@ -63,7 +63,7 @@ import net.iegy.mofile.ui.openInBrowser
 import net.iegy.mofile.ui.sendToJisr
 import net.iegy.mofile.ui.trashEntries
 
-private val THRESHOLDS_MB = listOf(50, 100, 500, 1024)
+private val THRESHOLDS_MB = listOf(50, 100, 500, 1000)
 
 /** Biggest files across the allowed places, from the local index, with selection and quick move to trash. */
 @Composable
@@ -86,7 +86,7 @@ fun LargeFilesScreen() {
 
     LaunchedEffect(ids) { ids.forEach { c.indexer.scanOncePerLaunch(it) } }
     LaunchedEffect(ids, minMb, reloadTick, scanning) {
-        files = c.home.largest(ids, minMb * 1024L * 1024L).mapNotNull { it.toEntry() }
+        files = c.home.largest(ids, minMb * 1_000_000L).mapNotNull { it.toEntry() }
         selected = selected.filter { k -> files!!.any { it.ref.key() == k } }.toSet()
     }
     val chosen = files.orEmpty().filter { it.ref.key() in selected }
@@ -123,7 +123,7 @@ fun LargeFilesScreen() {
         Column(Modifier.fillMaxSize().padding(pad)) {
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(THRESHOLDS_MB) { mb ->
-                    FilterChip(minMb == mb, { minMb = mb }, { Text(stringResource(R.string.large_over_fmt, Fmt.size(ctx, mb * 1024L * 1024L))) })
+                    FilterChip(minMb == mb, { minMb = mb }, { Text(stringResource(R.string.large_over_fmt, Fmt.size(ctx, mb * 1_000_000L))) })
                 }
             }
             if (scanning) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
