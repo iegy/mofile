@@ -116,7 +116,7 @@ jobs:
           disable-animations: true
           script: |
             adb logcat -c || true
-            if [ -n "$TEST_CLASS" ]; then ./gradlew --no-daemon "-Pandroid.testInstrumentationRunnerArguments.class=net.iegy.mofile.$TEST_CLASS" :app:connectedFullDebugAndroidTest || touch device-tests-failed; else ./gradlew --no-daemon -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true :app:connectedScopedDebugAndroidTest :app:connectedFullDebugAndroidTest || touch device-tests-failed; fi
+            if [ -n "$TEST_CLASS" ]; then ./gradlew --no-daemon -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "-Pandroid.testInstrumentationRunnerArguments.class=net.iegy.mofile.$TEST_CLASS" :app:connectedFullDebugAndroidTest || touch device-tests-failed; else ./gradlew --no-daemon -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true :app:connectedScopedDebugAndroidTest :app:connectedFullDebugAndroidTest || touch device-tests-failed; fi
             mkdir -p screens
             adb logcat -d -v time | tail -n 20000 > screens/logcat.txt || true
             adb logcat -d -v time -s RealFlows:I TestRunner:E > screens/realflows.txt || true
