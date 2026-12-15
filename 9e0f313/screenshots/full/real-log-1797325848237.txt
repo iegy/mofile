@@ -1,0 +1,6 @@
+[tablet] open folder: 518ms
+[tablet] rename on disk: 51ms
+[tablet] rename shown: 177ms
+[tablet] second rename: 51ms
+[tablet] zip on disk: 101ms
+[tablet] zip of two files: 51ms

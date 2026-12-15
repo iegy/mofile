@@ -1,0 +1,6 @@
+[phone] open folder: 543ms
+[phone] rename on disk: 53ms
+[phone] rename shown: 249ms
+[phone] second rename: 51ms
+[phone] zip on disk: 102ms
+[phone] zip of two files: 51ms

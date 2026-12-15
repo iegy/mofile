@@ -1,0 +1,17 @@
+[big] seeded in 11271ms
+[big] listed 3000 entries in 612ms
+[big] first row visible after 1187ms
+[big] rename in big folder: 1701ms
+[big] gfxinfo:
+Total frames rendered: 78
+Janky frames: 63 (80.77%)
+Janky frames (legacy): 51 (65.38%)
+50th percentile: 65ms
+90th percentile: 300ms
+95th percentile: 400ms
+99th percentile: 900ms
+Number Slow UI thread: 43
+Number Frame deadline missed: 63
+Number Frame deadline missed (legacy): 49
+50th gpu percentile: 13ms
+90th gpu percentile: 4950ms
