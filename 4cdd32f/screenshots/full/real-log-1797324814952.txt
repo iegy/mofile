@@ -1,0 +1,3 @@
+[large] index finished in 201ms
+[large] listed: 575ms
+[large] trashed: 50ms
