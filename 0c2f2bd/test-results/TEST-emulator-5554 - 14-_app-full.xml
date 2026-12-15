@@ -1,0 +1,27 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuite name="net.iegy.mofile.RealFlowsTest" tests="4" failures="1" errors="0" skipped="0" time="52.572" timestamp="2026-12-15T06:42:32" hostname="localhost">
+  <properties>
+    <property name="device" value="emulator-5554 - 14" />
+    <property name="flavor" value="full" />
+    <property name="project" value=":app" />
+  </properties>
+  <testcase name="largeFolder_opensAndScrolls" classname="net.iegy.mofile.RealFlowsTest" time="27.197">
+    <failure>java.lang.AssertionError: Failed to scroll to index 0, the node is missing [ScrollToIndex]
+Semantics of the node:
+Node #190 at (l=104.0, t=88.0, r=312.0, b=136.0)px
+HorizontalScrollAxisRange = 'ScrollAxisRange(value=194.0, maxValue=194.0, reverseScrolling=false)'
+IsTraversalGroup = 'true'
+Actions = [ScrollBy, ScrollByOffset]
+Has 2 children, 4 siblings
+Selector used: ((ScrollBy is defined)[0])
+
+at androidx.compose.ui.test.ActionsKt.requireSemantics(Actions.kt:795)
+at androidx.compose.ui.test.ActionsKt.scrollToIndex(Actions.kt:168)
+at androidx.compose.ui.test.ActionsKt.performScrollToIndex(Actions.kt:162)
+at net.iegy.mofile.RealFlowsTest.largeFolder_opensAndScrolls(RealFlowsTest.kt:222)
+</failure>
+  </testcase>
+  <testcase name="phone_renameAndZipThroughTheMenus" classname="net.iegy.mofile.RealFlowsTest" time="6.351" />
+  <testcase name="tabletLandscapeTwoPanes_renameAndZip" classname="net.iegy.mofile.RealFlowsTest" time="9.407" />
+  <testcase name="tablet_renameAndZipThroughTheMenus" classname="net.iegy.mofile.RealFlowsTest" time="7.827" />
+</testsuite>
