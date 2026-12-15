@@ -83,7 +83,10 @@ class BasketRepository(private val db: MoFileDatabase, private val sources: Sour
     }
 
     /** After a move, point successful items at their new location. */
-    suspend fun retarget(moved: List<MovedRef>) = moved.forEach { db.basket().retarget(it.oldKey, it.newKey, it.newName) }
+    suspend fun retarget(moved: List<MovedRef>) = moved.forEach {
+        val ref = NodeRef.fromKey(it.newKey) ?: return@forEach
+        db.basket().retarget(it.oldKey, it.newKey, it.newName, ref.sourceId)
+    }
 
     suspend fun saveAsCollection(name: String): String = withContext(Dispatchers.IO) {
         val id = UUID.randomUUID().toString()

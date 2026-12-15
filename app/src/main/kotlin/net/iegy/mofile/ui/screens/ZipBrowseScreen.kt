@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Folder
@@ -70,7 +70,7 @@ fun ZipBrowseScreen() {
             MoTopBar(zip?.name ?: "", actions = {
                 val l = listing
                 if (l != null && l.items.isNotEmpty()) IconButton({
-                    val all = l.items.filter { !it.isDir && it.rejected == null }.map { it.path }
+                    val all = l.items.filter { !it.isDir && it.rejected == null }.map { it.path }.distinct()
                     if (chosen.size == all.size) chosen.clear() else { chosen.clear(); chosen.addAll(all) }
                 }) { Icon(Icons.Filled.SelectAll, stringResource(R.string.select_all)) }
             })
@@ -101,7 +101,7 @@ fun ZipBrowseScreen() {
                         Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                items(l.items, key = { it.path }) { item ->
+                itemsIndexed(l.items, key = { i, _ -> i }) { _, item ->
                     val ok = item.rejected == null && !item.isDir
                     ListItem(
                         headlineContent = { Text(item.path, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) },

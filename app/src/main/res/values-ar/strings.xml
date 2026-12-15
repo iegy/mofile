@@ -264,7 +264,7 @@
     <string name="trash_empty_all">تفريغ السلة</string>
     <string name="trash_empty">السلة فارغة</string>
     <string name="trash_empty_body">العناصر التي تنقلها للسلة يمكن استعادتها من هنا.</string>
-    <string name="trash_note">سلة MoFile هي مجلد مخفي باسم .MoFileTrash داخل كل مكان. تبقى العناصر حتى تحذفها أنت.</string>
+    <string name="trash_note">سلة MoFile هي مجلد مخفي باسم .MoFileTrash داخل كل مكان. تبقى العناصر حتى تحذفها أنت. لا تتحرر المساحة إلا بعد الحذف النهائي.</string>
     <string name="trash_from">من: %s</string>
     <string name="trash_when">حُذف %s</string>
     <string name="trash_expires">يُزال بعد %s</string>
@@ -400,7 +400,7 @@
     <string name="sc_large">الملفات الكبيرة</string>
     <string name="sc_hidden">الملفات المخفية</string>
     <string name="sc_space">توفير المساحة</string>
-    <string name="large_frees_fmt">يوفر %1$s</string>
+    <string name="large_frees_fmt">حجم المحدد %1$s</string>
     <string name="large_over_fmt">أكبر من %1$s</string>
     <string name="large_none">لا توجد ملفات كبيرة</string>
     <string name="large_none_body">لا يوجد ما يتجاوز هذا الحجم. جرّب حدًا أصغر.</string>

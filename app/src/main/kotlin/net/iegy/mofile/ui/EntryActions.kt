@@ -11,6 +11,7 @@ import net.iegy.mofile.core.model.Entry
 import net.iegy.mofile.core.naming.FileNames
 import net.iegy.mofile.db.PinHelper
 import net.iegy.mofile.storage.engine.TrashOutcome
+import net.iegy.mofile.storage.engine.RestoreOutcome
 
 /** Plain-language text for a name validation key returned by FileActions.nameProblem. */
 fun nameError(ctx: Context, key: String?): String? = when (key) {
@@ -103,9 +104,11 @@ suspend fun AppContainer.trashEntries(ctx: Context, entries: List<Entry>): List<
             ctx.resources.getQuantityString(R.plurals.trashed_n, trashed.size, trashed.size) + if (failed > 0) " · " + ctx.getString(R.string.some_failed, failed) else "",
             ctx.getString(R.string.undo),
         ) {
-            trashed.mapNotNull { it.recordId }.forEach { trash.restore(it) }
+            val restored = trashed.mapNotNull { it.recordId }.count { trash.restore(it).outcome == RestoreOutcome.RESTORED }
             entries.mapNotNull { it.parent }.distinct().forEach { indexer.refreshFolder(it) }
-            ui.message.value = ctx.getString(R.string.restored)
+            ui.transfers.value = System.nanoTime()
+            ui.message.value = if (restored == trashed.size) ctx.getString(R.string.restored)
+            else ctx.getString(R.string.some_failed, trashed.size - restored)
         }
     } else if (failed > 0) ui.message.value = ctx.getString(R.string.trash_failed, failed)
     return entries.filter { it.ref.key() in notKeys || it.ref.key() in fallback }

@@ -91,6 +91,7 @@ class FileActions(
     /** A readable content URI: the SAF document URI, or a private read-only token for local files. Never a file:// URI. */
     suspend fun contentUri(e: Entry): Uri? = io {
         val s = sources.get(e.ref.sourceId) ?: return@io null
+        if (sources.checkAccess(s) != AccessState.GRANTED || sources.backend(s).stat(e.ref) !is StorageResult.Ok) return@io null
         when (s.kind) {
             SourceKind.SAF_TREE -> DocumentsContract.buildDocumentUriUsingTree(Uri.parse(s.grant), e.ref.id)
             SourceKind.LOCAL_FS -> {
@@ -151,66 +152,76 @@ class FileActions(
         }
     }
 
-    /** Loads a small UTF-8 text file for the editor. Refuses binary or non-UTF-8 content so saving can never mangle it. */
+    private fun readBounded(input: java.io.InputStream, limit: Int): ByteArray? = input.use {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        while (true) {
+            val n = it.read(buf)
+            if (n < 0) break
+            if (n == 0 || out.size() + n > limit) return null
+            out.write(buf, 0, n)
+        }
+        out.toByteArray()
+    }
+
+    /** Only allow small, strictly decoded UTF-8 files into the editor. */
     suspend fun loadForEdit(ref: NodeRef, maxBytes: Int = EDIT_MAX_BYTES): EditLoad = io {
         val s = sources.get(ref.sourceId) ?: return@io EditLoad.Failed
         val b = sources.backend(s)
         val st = (b.stat(ref) as? StorageResult.Ok)?.value ?: return@io EditLoad.Failed
         if ((st.size ?: 0L) > maxBytes) return@io EditLoad.TooBig
-        val bytes = (b.openRead(ref) as? StorageResult.Ok)?.value?.use { ins ->
-            val out = java.io.ByteArrayOutputStream()
-            val buf = ByteArray(16 * 1024)
-            while (true) {
-                val r = ins.read(buf)
-                if (r < 0) break
-                out.write(buf, 0, r)
-                if (out.size() > maxBytes) return@io EditLoad.TooBig
-            }
-            out.toByteArray()
-        } ?: return@io EditLoad.Failed
+        val input = (b.openRead(ref) as? StorageResult.Ok)?.value ?: return@io EditLoad.Failed
+        val bytes = try { readBounded(input, maxBytes) } catch (_: Exception) { return@io EditLoad.Failed }
+            ?: return@io EditLoad.TooBig
         val text = TextEdit.decode(bytes) ?: return@io EditLoad.NotText
         EditLoad.Ok(text.first, text.second, st.modified)
     }
 
-    /**
-     * Saves editor text. Local files: written to a temporary file beside the original, then moved over it in one step,
-     * so a failure never leaves half a file. Picked folders: written in place with truncation, and the old bytes are
-     * put back if the write fails. Returns CHANGED when the file was modified by something else since it was opened.
-     */
-    suspend fun saveText(ref: NodeRef, text: String, bom: Boolean, openedModified: Long?, force: Boolean = false): SaveOutcome = io {
-        val s = sources.get(ref.sourceId) ?: return@io SaveOutcome.FAILED
+    /** Serialize with file operations. Never truncate a local original if the atomic swap is unavailable. */
+    suspend fun saveText(
+        ref: NodeRef, text: String, bom: Boolean, openedModified: Long?, force: Boolean = false,
+        openedText: String? = null,
+    ): SaveOutcome = engine.exclusive {
+        val s = sources.get(ref.sourceId) ?: return@exclusive SaveOutcome.FAILED
+        if (sources.checkAccess(s) != AccessState.GRANTED || !sources.canWrite(s)) return@exclusive SaveOutcome.FAILED
         val b = sources.backend(s)
-        val st = (b.stat(ref) as? StorageResult.Ok)?.value ?: return@io SaveOutcome.FAILED
-        if (!force && openedModified != null && st.modified != null && st.modified != openedModified) return@io SaveOutcome.CHANGED
+        val st = (b.stat(ref) as? StorageResult.Ok)?.value ?: return@exclusive SaveOutcome.FAILED
+        if (!force && openedModified != null && st.modified != null && st.modified != openedModified) return@exclusive SaveOutcome.CHANGED
         val bytes = TextEdit.encode(text, bom)
+        if (bytes.size > EDIT_MAX_BYTES || st.isDirectory) return@exclusive SaveOutcome.FAILED
         try {
+            val input = (b.openRead(ref) as? StorageResult.Ok)?.value ?: return@exclusive SaveOutcome.FAILED
+            val old = readBounded(input, EDIT_MAX_BYTES) ?: return@exclusive SaveOutcome.FAILED
+            if (!force && openedText != null && !TextEdit.encode(openedText, bom).contentEquals(old)) {
+                return@exclusive SaveOutcome.CHANGED
+            }
             when (s.kind) {
                 SourceKind.LOCAL_FS -> {
                     val f = File(ref.id)
-                    val tmp = File(f.parentFile, "." + f.name + ".mofile-edit")
+                    val tmp = File.createTempFile(".mofile-edit-", ".tmp", f.parentFile)
                     try {
                         java.io.FileOutputStream(tmp).use { o -> o.write(bytes); o.fd.sync() }
-                        try {
-                            java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
-                        } catch (e: java.nio.file.AtomicMoveNotSupportedException) {
-                            // Some card file systems cannot swap in one step; the full new text is already safe in tmp.
-                            java.io.FileOutputStream(f, false).use { o -> o.write(bytes); o.fd.sync() }
-                        }
+                        java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                            java.nio.file.StandardCopyOption.ATOMIC_MOVE)
                     } finally { tmp.delete() }
                 }
                 SourceKind.SAF_TREE -> {
                     val uri = DocumentsContract.buildDocumentUriUsingTree(Uri.parse(s.grant), ref.id)
-                    val old = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    fun write(data: ByteArray) {
+                        (context.contentResolver.openOutputStream(uri, "wt") ?: error("no stream")).use { it.write(data) }
+                    }
                     try {
-                        (context.contentResolver.openOutputStream(uri, "wt") ?: error("no stream")).use { it.write(bytes) }
+                        write(bytes)
+                        val check = context.contentResolver.openInputStream(uri) ?: error("cannot verify")
+                        check(bytes.contentEquals(readBounded(check, EDIT_MAX_BYTES)))
                     } catch (e: Exception) {
-                        if (old != null) runCatching { context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(old) } }
+                        runCatching { write(old) }
                         throw e
                     }
                 }
             }
             SaveOutcome.SAVED
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             SaveOutcome.FAILED
         }
     }

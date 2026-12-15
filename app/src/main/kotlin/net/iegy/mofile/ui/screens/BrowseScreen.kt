@@ -191,7 +191,8 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
             else -> vm.back()
         }
     }
-    LaunchedEffect(Unit) { if (st.location != null) vm.reload() }
+    val transfers by c.ui.transfers.collectAsState()
+    LaunchedEffect(transfers) { if (st.location != null) vm.reload() }
     val changed by c.ui.changed.collectAsState()
     LaunchedEffect(changed) { if (changed != null && changed?.first == st.location?.key()) vm.reload() }
 
@@ -208,11 +209,10 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
         val h = highlight ?: return@LaunchedEffect
         val i = list.indexOfFirst { it.ref.key() == h }
         if (i >= 0) {
-            c.ui.highlight.value = null
             if (prefs.grid) gridState.scrollToItem(i) else listState.scrollToItem(i)
             flash = h
-            delay(2000)
-            flash = null
+            try { delay(2000) } finally { flash = null }
+            c.ui.highlight.compareAndSet(h, null)
         }
     }
 

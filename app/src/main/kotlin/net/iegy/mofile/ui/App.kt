@@ -140,14 +140,14 @@ fun MoFileRoot(c: AppContainer, startRoute: String?, onStartRouteConsumed: () ->
 
     LaunchedEffect(message) {
         val m = message ?: return@LaunchedEffect
-        c.ui.message.value = null
         snack.showSnackbar(m)
+        c.ui.message.compareAndSet(m, null)
     }
     val undo by c.ui.undo.collectAsState()
     LaunchedEffect(undo) {
         val u = undo ?: return@LaunchedEffect
-        c.ui.undo.value = null
         val r = snack.showSnackbar(u.message, u.actionLabel, withDismissAction = true, duration = androidx.compose.material3.SnackbarDuration.Long)
+        c.ui.undo.compareAndSet(u, null)
         if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) c.scope.launch { u.action() }
     }
     // Wait for the first back stack entry: before it exists the NavHost has no graph and navigate() throws.

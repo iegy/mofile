@@ -63,6 +63,8 @@ class BrowserVm(app: Application) : AndroidViewModel(app) {
             it.copy(
                 location = ref, selection = emptySet(), anchor = null, error = null,
                 entries = if (it.location == ref) it.entries else emptyList(),
+                crumbs = if (it.location == ref) it.crumbs else emptyList(),
+                source = if (it.location == ref) it.source else null,
                 switchTarget = history.previous,
             )
         }
@@ -84,8 +86,8 @@ class BrowserVm(app: Application) : AndroidViewModel(app) {
 
     @Synchronized
     fun reload() {
-        val ref = _state.value.location ?: run { _state.update { it.copy(loading = false, source = null, crumbs = emptyList()) }; return }
         loadJob?.cancel()
+        val ref = _state.value.location ?: run { _state.update { it.copy(loading = false, source = null, crumbs = emptyList()) }; return }
         loadJob = viewModelScope.launch {
             _state.update { it.copy(loading = true) }
             val src = c.actions.source(ref)
@@ -95,8 +97,8 @@ class BrowserVm(app: Application) : AndroidViewModel(app) {
                     val keys = r.value.map { it.ref.key() }.toSet()
                     s.copy(source = src, crumbs = crumbs, entries = r.value, loading = false, error = null, selection = s.selection.filter { it in keys }.toSet())
                 }
-                is StorageResult.Failure -> _state.update { it.copy(source = src, crumbs = crumbs, entries = emptyList(), loading = false, error = r.code) }
-                is StorageResult.Unsupported -> _state.update { it.copy(source = src, crumbs = crumbs, entries = emptyList(), loading = false, error = ErrorCode.UNAVAILABLE) }
+                is StorageResult.Failure -> _state.update { it.copy(source = src, crumbs = crumbs, entries = emptyList(), selection = emptySet(), anchor = null, loading = false, error = r.code) }
+                is StorageResult.Unsupported -> _state.update { it.copy(source = src, crumbs = crumbs, entries = emptyList(), selection = emptySet(), anchor = null, loading = false, error = ErrorCode.UNAVAILABLE) }
             }
         }
     }

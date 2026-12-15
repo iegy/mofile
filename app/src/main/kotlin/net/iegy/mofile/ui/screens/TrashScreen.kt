@@ -56,10 +56,24 @@ fun TrashScreen() {
     val scope = rememberCoroutineScope()
     val records by remember { c.db.trash().observe() }.collectAsState(initial = emptyList())
     var confirmDelete by remember { mutableStateOf<TrashRecordEntity?>(null) }
-    var confirmEmpty by remember { mutableStateOf(false) }
+    var emptyIds by remember { mutableStateOf<List<String>?>(null) }
     var busy by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { runCatching { c.trash.reconcile() } }
+
+    fun purge(ids: List<String>) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                val deleted = c.trash.deleteForever(ids)
+                c.ui.message.value = if (deleted == ids.size) ctx.resources.getQuantityString(R.plurals.deleted_n, deleted, deleted)
+                else ctx.getString(R.string.delete_partial, deleted, ids.size - deleted)
+            } finally {
+                busy = false
+            }
+        }
+    }
 
     fun restore(r: TrashRecordEntity) = scope.launch {
         busy = true
@@ -82,7 +96,7 @@ fun TrashScreen() {
 
     Scaffold(topBar = {
         MoTopBar(stringResource(R.string.trash_title), actions = {
-            if (records.isNotEmpty()) IconButton({ confirmEmpty = true }, enabled = !busy) { Icon(Icons.Filled.DeleteSweep, stringResource(R.string.trash_empty_all)) }
+            if (records.isNotEmpty()) IconButton({ emptyIds = records.map { it.id } }, enabled = !busy) { Icon(Icons.Filled.DeleteSweep, stringResource(R.string.trash_empty_all)) }
         })
     }) { pad ->
         if (records.isEmpty()) {
@@ -125,17 +139,17 @@ fun TrashScreen() {
             stringResource(R.string.delete_permanently), danger = true, onDismiss = { confirmDelete = null },
         ) {
             confirmDelete = null
-            scope.launch { busy = true; c.trash.deleteForever(listOf(r.id)); busy = false; c.ui.message.value = ctx.resources.getQuantityString(R.plurals.deleted_n, 1, 1) }
+            purge(listOf(r.id))
         }
     }
-    if (confirmEmpty) {
-        val n = records.size
+    emptyIds?.let { ids ->
+        val n = ids.size
         ConfirmDialog(
             stringResource(R.string.trash_empty_all), pluralStringResource(R.plurals.trash_empty_body, n, n),
-            stringResource(R.string.delete_permanently), danger = true, onDismiss = { confirmEmpty = false },
+            stringResource(R.string.delete_permanently), danger = true, onDismiss = { emptyIds = null },
         ) {
-            confirmEmpty = false
-            scope.launch { busy = true; val d = c.trash.deleteForever(records.map { it.id }); busy = false; c.ui.message.value = ctx.resources.getQuantityString(R.plurals.deleted_n, d, d) }
+            emptyIds = null
+            purge(ids)
         }
     }
 }

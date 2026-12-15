@@ -51,6 +51,7 @@ import kotlinx.coroutines.launch
 import net.iegy.mofile.R
 import net.iegy.mofile.core.model.AccessState
 import net.iegy.mofile.core.model.Entry
+import net.iegy.mofile.storage.engine.Identity
 import net.iegy.mofile.ui.Fmt
 import net.iegy.mofile.ui.LocalC
 import net.iegy.mofile.ui.LocalNav
@@ -74,18 +75,18 @@ fun LargeFilesScreen() {
     val scope = rememberCoroutineScope()
     val sources by c.sources.sources.collectAsState(initial = emptyList())
     val idx by c.indexer.state.collectAsState()
-    val granted = remember(sources) { sources.filter { it.accessState == AccessState.GRANTED } }
+    val granted = remember(sources) { Identity.coverage(sources) }
     val ids = remember(granted) { granted.map { it.id } }
     val byId = remember(sources) { sources.associateBy { it.id } }
     var minMb by remember { mutableStateOf(100) }
-    var files by remember { mutableStateOf<List<Entry>?>(null) }
-    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var confirm by remember { mutableStateOf(false) }
+    var files by remember(ids, minMb) { mutableStateOf<List<Entry>?>(null) }
+    var selected by remember(ids, minMb) { mutableStateOf<Set<String>>(emptySet()) }
+    var confirm by remember(ids, minMb) { mutableStateOf(false) }
     var reloadTick by remember { mutableStateOf(0) }
     val scanning = ids.any { idx[it]?.running == true }
 
     LaunchedEffect(ids) { ids.forEach { c.indexer.scanOncePerLaunch(it) } }
-    LaunchedEffect(ids, minMb, reloadTick, scanning) {
+    LaunchedEffect(ids, minMb, reloadTick, scanning, ids.map { idx[it]?.finishedAt }) {
         files = c.home.largest(ids, minMb * 1_000_000L).mapNotNull { it.toEntry() }
         selected = selected.filter { k -> files!!.any { it.ref.key() == k } }.toSet()
     }

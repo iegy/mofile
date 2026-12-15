@@ -113,6 +113,7 @@ import net.iegy.mofile.core.naming.Category
 import net.iegy.mofile.core.util.DayGroups
 import net.iegy.mofile.data.CategoryStat
 import net.iegy.mofile.data.HomeShortcut
+import net.iegy.mofile.storage.engine.Identity
 import net.iegy.mofile.ui.Fmt
 import net.iegy.mofile.ui.LocalC
 import net.iegy.mofile.ui.LocalNav
@@ -160,16 +161,18 @@ fun HomeScreen() {
     val idx by c.indexer.state.collectAsState()
     val pick = rememberFolderPicker()
     val granted = remember(sources) { sources.filter { it.accessState == AccessState.GRANTED } }
-    val grantedIds = remember(granted) { granted.map { it.id } }
+    val volumes = remember(granted) { Identity.coverage(granted) }
+    val grantedIds = volumes.map { it.id }
+    val cards = volumes.ifEmpty { sources }
     val byId = remember(sources) { sources.associateBy { it.id } }
     val recent by remember(grantedIds) { c.db.index().observeRecent(grantedIds, 24) }.collectAsState(initial = emptyList())
     var caps by remember { mutableStateOf<Map<String, Capacity>>(emptyMap()) }
-    var stats by remember { mutableStateOf<Map<Category, CategoryStat>?>(null) }
+    var stats by remember(grantedIds) { mutableStateOf<Map<Category, CategoryStat>?>(null) }
     var editShortcuts by remember { mutableStateOf(false) }
     val scanning = grantedIds.any { idx[it]?.running == true }
-    val nothingCounted = (stats?.values?.sumOf { it.count } ?: 0) == 0
+    val partial = grantedIds.any { idx[it]?.complete == false }
 
-    LaunchedEffect(sources) { caps = sources.associate { it.id to capacityOf(c, it) } }
+    LaunchedEffect(sources, grantedIds.map { idx[it]?.finishedAt }) { caps = sources.associate { it.id to capacityOf(c, it) } }
     // Fresh numbers once per app start, on the index's own low-priority thread.
     LaunchedEffect(grantedIds) { delay(400); grantedIds.forEach { c.indexer.scanOncePerLaunch(it) } }
     // Recount after the index settles (it changes in batches while a scan runs).
@@ -200,10 +203,10 @@ fun HomeScreen() {
 
             // Storage: one card per place, with the "Analyze" button.
             item(key = "storage") {
-                if (sources.isEmpty()) AddPlaceCard(pick)
-                else if (sources.size == 1) StorageCard(sources[0], caps[sources[0].id], Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(), c, nav)
+                if (cards.isEmpty()) AddPlaceCard(pick)
+                else if (cards.size == 1) StorageCard(cards[0], caps[cards[0].id], Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(), c, nav)
                 else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(sources, key = { it.id }) { s -> StorageCard(s, caps[s.id], Modifier.width(300.dp), c, nav) }
+                    items(cards, key = { it.id }) { s -> StorageCard(s, caps[s.id], Modifier.width(300.dp), c, nav) }
                 }
             }
 
@@ -212,7 +215,8 @@ fun HomeScreen() {
                 item(key = "cat-title") { SectionHeader(stringResource(R.string.home_categories)) }
                 item(key = "cat-grid") {
                     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        AnimatedVisibility(scanning && nothingCounted) {
+                        if (partial && !scanning) Text(stringResource(R.string.space_partial), style = MaterialTheme.typography.bodySmall)
+                        AnimatedVisibility(scanning) {
                             Column {
                                 Text(stringResource(R.string.home_indexing), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Spacer(Modifier.height(6.dp))
@@ -251,7 +255,7 @@ fun HomeScreen() {
             }
 
             // Recent files, grouped by day.
-            if (prefs.showRecent && recent.isNotEmpty()) {
+            if (prefs.showRecent && recent.isNotEmpty() && recent.all { it.sourceId in grantedIds }) {
                 item(key = "recent-title") { SectionHeader(stringResource(R.string.home_recent)) }
                 DayGroups.byDay(recent) { it.modified }.forEach { (day, rows) ->
                     item(key = "day-$day") {

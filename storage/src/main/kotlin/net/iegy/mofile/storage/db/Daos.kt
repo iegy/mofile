@@ -10,20 +10,29 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface SourceDao {
-    @Query("SELECT * FROM sources ORDER BY createdAt")
+    @Query("SELECT * FROM sources ORDER BY createdAt, id")
     fun observeAll(): Flow<List<SourceEntity>>
 
-    @Query("SELECT * FROM sources ORDER BY createdAt")
+    @Query("SELECT * FROM sources ORDER BY createdAt, id")
     suspend fun all(): List<SourceEntity>
 
     @Query("SELECT * FROM sources WHERE id = :id")
     suspend fun get(id: String): SourceEntity?
 
-    @Query("SELECT * FROM sources WHERE `grant` = :grant LIMIT 1")
+    @Query("SELECT * FROM sources WHERE `grant` = :grant ORDER BY createdAt, id LIMIT 1")
     suspend fun byGrant(grant: String): SourceEntity?
 
     @Upsert
     suspend fun upsert(s: SourceEntity)
+
+    // onResume and the permission result may register the same volume concurrently.
+    @Transaction
+    suspend fun register(candidate: SourceEntity): SourceEntity {
+        val current = byGrant(candidate.grant)
+        val row = current?.let { candidate.copy(id = it.id, createdAt = it.createdAt) } ?: candidate
+        upsert(row)
+        return row
+    }
 
     @Query("UPDATE sources SET accessState = :state, lastChecked = :now WHERE id = :id")
     suspend fun setState(id: String, state: String, now: Long)
@@ -55,8 +64,8 @@ interface BasketDao {
     @Query("UPDATE basket_items SET state = :state WHERE collectionId = :collection AND refKey = :key")
     suspend fun setState(key: String, state: String, collection: String = BasketItemEntity.BASKET)
 
-    @Query("UPDATE basket_items SET refKey = :newKey, name = :newName, state = 'OK' WHERE collectionId = :collection AND refKey = :oldKey")
-    suspend fun retarget(oldKey: String, newKey: String, newName: String, collection: String = BasketItemEntity.BASKET)
+    @Query("UPDATE basket_items SET refKey = :newKey, sourceId = :sourceId, name = :newName, state = 'OK' WHERE collectionId = :collection AND refKey = :oldKey")
+    suspend fun retarget(oldKey: String, newKey: String, newName: String, sourceId: String, collection: String = BasketItemEntity.BASKET)
 
     @Query("DELETE FROM basket_items WHERE sourceId = :sourceId")
     suspend fun deleteForSource(sourceId: String)
@@ -197,12 +206,14 @@ interface TrashDao {
     suspend fun setState(id: String, state: String)
 }
 
+data class IndexedChild(val refKey: String, val isDir: Boolean, val path: String)
+
 @Dao
 interface IndexDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(rows: List<IndexedEntryEntity>)
 
-    @Query("DELETE FROM index_entries WHERE sourceId = :sourceId AND generation < :generation")
+    @Query("DELETE FROM index_entries WHERE sourceId = :sourceId AND generation != :generation")
     suspend fun deleteStale(sourceId: String, generation: Long)
 
     @Query("DELETE FROM index_entries WHERE sourceId = :sourceId")
@@ -214,14 +225,30 @@ interface IndexDao {
     @Query("DELETE FROM index_entries WHERE refKey = :refKey")
     suspend fun deleteOne(refKey: String)
 
-    @Query("SELECT refKey FROM index_entries WHERE parentKey = :parentKey")
-    suspend fun childKeys(parentKey: String): List<String>
+    @Query("SELECT refKey, isDir, path FROM index_entries WHERE parentKey = :parentKey")
+    suspend fun children(parentKey: String): List<IndexedChild>
+
+    // Follow exact parent keys, never LIKE patterns on user-controlled names. UNION breaks cycles.
+    @Query("""
+        DELETE FROM index_entries WHERE refKey IN (
+            WITH RECURSIVE subtree(refKey) AS (
+                SELECT refKey FROM index_entries WHERE refKey = :key
+                UNION
+                SELECT e.refKey FROM index_entries AS e JOIN subtree AS t ON e.parentKey = t.refKey
+            )
+            SELECT refKey FROM subtree
+        )
+    """)
+    suspend fun deleteTree(key: String)
 
     @Query("SELECT * FROM index_entries WHERE refKey = :refKey")
     suspend fun one(refKey: String): IndexedEntryEntity?
 
     @Query("SELECT COUNT(*) FROM index_entries")
     fun observeCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM index_entries WHERE sourceId IN (:ids)")
+    fun observeCountFor(ids: List<String>): Flow<Int>
 
     @Query("SELECT COUNT(*) FROM index_entries WHERE sourceId = :sourceId")
     suspend fun countForSource(sourceId: String): Int
@@ -236,8 +263,20 @@ interface IndexDao {
     @Query("SELECT * FROM index_entries WHERE isDir = 0 AND sourceId IN (:sources) ORDER BY modified DESC LIMIT :limit")
     fun observeRecent(sources: List<String>, limit: Int): Flow<List<IndexedEntryEntity>>
 
-    @Query("SELECT * FROM index_entries WHERE sourceId = :sourceId")
-    suspend fun allOfSource(sourceId: String): List<IndexedEntryEntity>
+    @Query("SELECT refKey, sourceId, path, name, size, modified, isDir FROM index_entries WHERE sourceId IN (:ids)")
+    fun reportCursor(ids: List<String>): android.database.Cursor
+
+    @Query("""
+        SELECT refKey, size, modified FROM index_entries
+        WHERE sourceId IN (:ids) AND isDir = 0 AND size >= :minBytes AND size IN (
+            SELECT size FROM index_entries WHERE sourceId IN (:ids) AND isDir = 0 AND size >= :minBytes
+            GROUP BY size HAVING COUNT(*) > 1
+        ) ORDER BY size DESC, refKey
+    """)
+    fun duplicateCursor(ids: List<String>, minBytes: Long): android.database.Cursor
+
+    @Query("SELECT * FROM index_entries WHERE refKey IN (:keys)")
+    suspend fun byKeys(keys: List<String>): List<IndexedEntryEntity>
 
     @Query("SELECT * FROM index_entries WHERE isDir = 0 AND sourceId = :sourceId")
     suspend fun filesOfSource(sourceId: String): List<IndexedEntryEntity>

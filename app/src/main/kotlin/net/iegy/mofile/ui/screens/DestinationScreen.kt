@@ -119,10 +119,17 @@ fun DestinationScreen() {
         },
     )
 
+    var listing by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var planning by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
     fun load(ref: NodeRef?) {
+        listing?.cancel()
+        planning?.cancel()
         location = ref
-        if (ref == null) { crumbs = emptyList(); folders = emptyList(); return }
-        scope.launch {
+        crumbs = emptyList()
+        folders = emptyList()
+        if (ref == null) return
+        listing = scope.launch {
             crumbs = c.actions.breadcrumb(ref)
             folders = when (val l = c.actions.list(ref)) {
                 is StorageResult.Ok -> l.value.filter { it.isDirectory && it.name != TrashManager.TRASH_DIR && (prefs.showHidden || !it.hidden) }
@@ -133,13 +140,16 @@ fun DestinationScreen() {
     }
 
     fun review(dest: NodeRef) {
+        if (busy) return
+        listing?.cancel()
+        planning?.cancel()
         location = dest
         when (r.mode) {
             DestMode.COPY, DestMode.MOVE -> {
                 reviewing = true
                 report = null
                 decisions.clear()
-                scope.launch { report = c.engine.preflight(if (r.mode == DestMode.COPY) OpKind.COPY else OpKind.MOVE, r.refs, dest) }
+                planning = scope.launch { report = c.engine.preflight(if (r.mode == DestMode.COPY) OpKind.COPY else OpKind.MOVE, r.refs, dest) }
             }
             DestMode.RESTORE -> scope.launch {
                 val id = r.trashRecordId ?: return@launch
@@ -199,6 +209,7 @@ fun DestinationScreen() {
     }
 
     BackHandler(enabled = reviewing || location != null) {
+        if (busy) return@BackHandler
         if (reviewing && r.presetDest == null) reviewing = false
         else if (reviewing) { c.ui.dest.value = null; nav.popBackStack() }
         else load(crumbs.dropLast(1).lastOrNull()?.first)
@@ -214,6 +225,7 @@ fun DestinationScreen() {
                 verify = verify, onVerify = { verify = it }, busy = busy,
                 onBack = { if (r.presetDest == null) reviewing = false else { c.ui.dest.value = null; nav.popBackStack() } },
             ) { rep ->
+                if (busy || rep.dest != location) return@ReviewPane
                 busy = true
                 scope.launch {
                     val opId = c.engine.enqueue(rep, if (policy == ConflictPolicy.ASK) ConflictPolicy.KEEP_BOTH else policy, decisions.toMap(), verify)

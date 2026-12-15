@@ -266,7 +266,7 @@
     <string name="trash_empty_all">Empty trash</string>
     <string name="trash_empty">Trash is empty</string>
     <string name="trash_empty_body">Items you move to the trash can be restored from here.</string>
-    <string name="trash_note">MoFile\'s trash is a hidden .MoFileTrash folder inside each place. Items stay until you delete them.</string>
+    <string name="trash_note">MoFile\'s trash is a hidden .MoFileTrash folder inside each place. Items stay until you delete them. Space is freed only after permanent deletion.</string>
     <string name="trash_from">From: %s</string>
     <string name="trash_when">Deleted %s</string>
     <string name="trash_expires">removed after %s</string>
@@ -402,7 +402,7 @@
     <string name="sc_large">Large files</string>
     <string name="sc_hidden">Hidden files</string>
     <string name="sc_space">Free up space</string>
-    <string name="large_frees_fmt">Frees %1$s</string>
+    <string name="large_frees_fmt">Selected size %1$s</string>
     <string name="large_over_fmt">Over %1$s</string>
     <string name="large_none">No large files</string>
     <string name="large_none_body">Nothing here is over this size. Try a smaller limit.</string>

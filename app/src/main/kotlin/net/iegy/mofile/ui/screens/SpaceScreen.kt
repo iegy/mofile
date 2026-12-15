@@ -14,9 +14,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -56,6 +56,7 @@ import net.iegy.mofile.core.dup.DupGroup
 import net.iegy.mofile.core.model.AccessState
 import net.iegy.mofile.core.model.NodeRef
 import net.iegy.mofile.data.SpaceView
+import net.iegy.mofile.storage.engine.Identity
 import net.iegy.mofile.ui.Fmt
 import net.iegy.mofile.ui.LocalC
 import net.iegy.mofile.ui.LocalNav
@@ -86,14 +87,18 @@ fun SpaceScreen() {
     var dupJob by remember { mutableStateOf<Job?>(null) }
     val dupProgress by c.spaceTools.dupProgress.collectAsState()
     var openGroup by remember { mutableStateOf<DupGroup?>(null) }
-    val indexing = idx.values.any { it.running }
-
-    LaunchedEffect(granted.map { it.id }, only, indexing, prefs.oldDays, prefs.largeMb) {
-        if (indexing) return@LaunchedEffect
-        val ids = granted.map { it.id }.filter { only == null || it == only }
-        caps = granted.associate { it.id to capacityOf(c, it) }
-        view = c.spaceTools.report(ids, prefs.oldDays, prefs.largeMb)
+    val covered = remember(granted, only) { Identity.coverage(granted, only) }
+    val ids = covered.map { it.id }
+    val indexing = ids.any { idx[it]?.running == true }
+    LaunchedEffect(ids) { ids.forEach { c.indexer.scanOncePerLaunch(it) } }
+    LaunchedEffect(ids, indexing, ids.map { idx[it]?.finishedAt }, prefs.oldDays, prefs.largeMb) {
+        dupJob?.cancel()
+        openGroup = null
         dups = null
+        view = null
+        if (indexing || ids.isEmpty()) return@LaunchedEffect
+        caps = covered.associate { it.id to capacityOf(c, it) }
+        view = c.spaceTools.report(ids, prefs.oldDays, prefs.largeMb)
     }
 
     fun openFile(f: ScanFile) {
@@ -117,7 +122,7 @@ fun SpaceScreen() {
                     granted.forEach { s -> FilterChip(only == s.id, { only = s.id }, { Text(s.label) }) }
                 }
             }
-            items(granted.filter { only == null || it.id == only }, key = { "cap" + it.id }) { s ->
+            items(covered, key = { "cap" + it.id }) { s ->
                 val cap = caps[s.id]
                 InfoCard {
                     Text(s.label, style = MaterialTheme.typography.titleMedium)
@@ -134,7 +139,7 @@ fun SpaceScreen() {
                 val v = view
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     if (indexing) {
-                        Text(stringResource(R.string.index_running, idx.values.sumOf { it.scanned }), style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.index_running, ids.sumOf { idx[it]?.scanned ?: 0 }), style = MaterialTheme.typography.bodySmall)
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                     } else if (v != null) {
                         Text(
@@ -175,7 +180,13 @@ fun SpaceScreen() {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                         TextButton({ dupJob?.cancel() }) { Text(stringResource(R.string.cancel)) }
                     } else Button({
-                        dupJob = scope.launch { try { dups = c.spaceTools.duplicates(v) } catch (e: kotlinx.coroutines.CancellationException) { c.ui.message.value = ctx.getString(R.string.space_dup_cancelled); throw e } }
+                        dupJob = scope.launch {
+                            val groups = c.spaceTools.duplicates(v)
+                            val keys = groups.take(50).flatMap { g -> g.members.map { it.key } }
+                            val rows = keys.chunked(500).flatMap { c.db.index().byKeys(it) }
+                            view = v.copy(rows = v.rows + rows.associateBy { it.refKey })
+                            dups = groups
+                        }
                     }, enabled = !indexing) { Text(stringResource(if (dups == null) R.string.space_dup_find else R.string.space_dup_again)) }
                     dups?.let { g ->
                         val total = g.fold(0L) { a, x -> a + x.potentialSavings }
@@ -209,15 +220,17 @@ fun SpaceScreen() {
             text = {
                 Column {
                     Text(stringResource(R.string.space_dup_keep_one), style = MaterialTheme.typography.bodySmall)
-                    g.members.forEach { m ->
-                        val r = v.rows[m.key]
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            Checkbox(m.key in chosen, { on -> if (on) chosen += m.key else chosen -= m.key }, enabled = !working)
-                            Column(Modifier.weight(1f).clickable {
-                                r?.parentKey?.let { NodeRef.fromKey(it) }?.let { p -> openGroup = null; c.openInBrowser(nav, p, m.key, fromSearch = true) }
-                            }) {
-                                Text(r?.originalName ?: m.key, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(v.label("/" + (r?.sourceId ?: "") + "/" + (r?.path ?: "")), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    LazyColumn(Modifier.weight(1f, fill = false)) {
+                        items(g.members, key = { it.key }) { m ->
+                            val r = v.rows[m.key]
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                Checkbox(m.key in chosen, { on -> if (on) chosen += m.key else chosen -= m.key }, enabled = !working)
+                                Column(Modifier.weight(1f).clickable {
+                                    r?.parentKey?.let { NodeRef.fromKey(it) }?.let { p -> openGroup = null; c.openInBrowser(nav, p, m.key, fromSearch = true) }
+                                }) {
+                                    Text(r?.originalName ?: m.key, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(v.label("/" + (r?.sourceId ?: "") + "/" + (r?.path ?: "")), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                         }
                     }

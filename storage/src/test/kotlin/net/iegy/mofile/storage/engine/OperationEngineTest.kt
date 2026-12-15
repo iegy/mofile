@@ -54,6 +54,44 @@ class OperationEngineTest {
         report to engine.run(id)
     }
 
+    @Test fun sameFileThroughTwoSourcesMakesOnlyOneCopy() = runBlocking {
+        val folder = File(a, "nested").apply { mkdir() }
+        val src = write(File(folder, "one.bin"), 20)
+        val sources = TestSources(mapOf("outer" to a, "inner" to folder, "dest" to d))
+        val ops = OperationEngine(sources, dao, FakeDest())
+        val plan = ops.preflight(OpKind.COPY, listOf(sources.ref("outer", src), sources.ref("inner", src)), sources.ref("dest", d))
+        assertEquals(20L, plan.totalBytes)
+        assertEquals(1, plan.fileCount)
+        ops.run(ops.enqueue(plan, ConflictPolicy.KEEP_BOTH))
+        assertEquals(listOf("one.bin"), names(d))
+    }
+
+    @Test fun changedBytesWithSameSizeAndTimestampAreKept() {
+        val src = write(File(a, "one.bin"), 20)
+        val stamp = src.lastModified()
+        engine.crashPoint = { step, _ ->
+            if (step == "before-source-delete") {
+                write(src, 20, 99)
+                src.setLastModified(stamp)
+            }
+            false
+        }
+        copy(OpKind.MOVE, listOf("a" to src), "d", d)
+        assertTrue(src.exists())
+        assertEquals(ItemState.COPIED_SOURCE_REMAINS.name, dao.itemsMap.values.single().state)
+    }
+
+    @Test fun losingDestinationAfterCommitPreservesOriginal() {
+        val src = write(File(a, "one.bin"), 20)
+        engine.crashPoint = { step, _ ->
+            if (step == "before-source-delete") File(d, src.name).delete()
+            false
+        }
+        copy(OpKind.MOVE, listOf("a" to src), "d", d)
+        assertTrue(src.exists())
+        assertEquals(ItemState.COPIED_SOURCE_REMAINS.name, dao.itemsMap.values.single().state)
+    }
+
     @Test fun copiesFourFilesFromThreeSourcesWithIdenticalContent() {
         val rec = write(File(a, "Recorder/talk.m4a"), 300_000, 1)
         val p1 = write(File(b, "DCIM/p1.jpg"), 120_000, 2)
@@ -223,6 +261,14 @@ class OperationEngineTest {
         engine = OperationEngine(srcs, dao, FakeDest())
         runBlocking { engine.recover() }
         return id to f
+    }
+
+    @Test fun explicitRetryResumesRecoveredQueueOnlyOnce() = runBlocking {
+        val (id, _) = crashRun("before-commit", OpKind.COPY)
+        assertEquals(1, engine.prepareRetry(id))
+        assertEquals(0, engine.prepareRetry(id))
+        assertEquals(BatchOutcome.DONE, engine.run(id).outcome)
+        assertEquals(listOf("v.mp4"), names(d))
     }
 
     @Test fun crashBeforeCommitRestartsCleanly_T08() {

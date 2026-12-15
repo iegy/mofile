@@ -2,6 +2,10 @@ package net.iegy.mofile
 
 import android.os.Environment
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import net.iegy.mofile.DeviceSupport.c
@@ -56,6 +60,39 @@ class DeviceFlowsTest {
     private fun ref(f: File) = NodeRef(src.id, f.absolutePath)
     private suspend fun entry(f: File): Entry = (c.actions.stat(ref(f)) as StorageResult.Ok).value
     private fun allFiles(): List<File> = root.walkTopDown().filter { it.isFile }.toList()
+
+    @Test fun concurrentRegistrationAndRecursiveIndexCleanup() = runBlocking {
+        val nested = File(root, "folder_%").apply { mkdirs() }
+        val registrations = List(12) {
+            async(Dispatchers.IO) { requireNotNull(c.sources.ensureLocalRoot(nested.path, "nested")) }
+        }.awaitAll()
+        val child = registrations.first()
+        try {
+            assertEquals(1, c.db.sources().all().count { it.grant == nested.path })
+            assertEquals(setOf(child.id), registrations.map { it.id }.toSet())
+            val first = file("folder_%/sub/one.txt", "hello")
+            val sibling = file("folder_X/sub/two.txt", "hello")
+            c.indexer.scan(src.id, force = true)
+            withTimeout(15_000) { c.indexer.state.first { it[src.id]?.complete == true } }
+            c.indexer.scan(child.id, force = true)
+            withTimeout(15_000) { c.indexer.state.first { it[child.id]?.complete == true } }
+            val view = c.spaceTools.report(listOf(child.id, src.id), 30, 100)
+            assertEquals(2, view.report.scannedFiles)
+            assertEquals(10L, view.report.knownBytes)
+            assertEquals(2, c.spaceTools.duplicates(view).single().members.size)
+            val trashed = c.trash.trash(listOf(ref(nested))).single()
+            assertEquals(TrashOutcome.TRASHED, trashed.outcome)
+            c.indexer.refreshFolder(src.rootRef)
+            assertEquals(null, c.db.index().one(ref(first).key()))
+            assertTrue(c.db.index().one(ref(sibling).key()) != null)
+            assertEquals(RestoreOutcome.RESTORED, c.trash.restore(trashed.recordId!!).outcome)
+            c.indexer.refreshFolder(src.rootRef)
+            withTimeout(15_000) { c.indexer.state.first { it[src.id]?.complete == true && c.db.index().one(ref(first).key()) != null } }
+            assertEquals(2, c.spaceTools.report(listOf(src.id), 30, 100).report.scannedFiles)
+        } finally {
+            c.sources.remove(child.id)
+        }
+    }
 
     /** T03: four items from three folders, one added twice, survive as four references and copy no bytes. */
     @Test fun t03_basketHoldsFourReferencesOnly() = runBlocking {

@@ -42,6 +42,8 @@ interface StorageBackend {
     /** Atomic move within the same source when semantics are known; otherwise Unsupported. */
     fun move(ref: NodeRef, newParent: NodeRef): StorageResult<Entry>
     fun delete(ref: NodeRef): StorageResult<Unit>
+    /** Move cleanup must never recursively remove new children that arrived after the listing. */
+    fun deleteEmptyDirectory(ref: NodeRef): StorageResult<Unit> = StorageResult.Unsupported("empty directory removal")
     /** Free bytes of the volume holding ref, or null if unknown. */
     fun freeSpace(ref: NodeRef): Long?
     /** Ancestor chain from the node up to the source root (node first). Null if unknown. */
