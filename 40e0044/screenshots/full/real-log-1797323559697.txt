@@ -1,0 +1,3 @@
+[editor] edit offered: 143ms
+[editor] text loaded: 112ms
+[editor] saved on disk: 56ms
