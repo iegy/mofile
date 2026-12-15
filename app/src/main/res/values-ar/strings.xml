@@ -414,7 +414,7 @@
     <string name="editor_too_big_body">المحرر يفتح الملفات النصية حتى %1$s.</string>
     <string name="editor_not_text">هذا ليس نصًا عاديًا</string>
     <string name="editor_not_text_body">حفاظًا على الملف، لا يمكن تحرير إلا ملفات النص بترميز UTF-8.</string>
-    <string name="editor_stats">%1$s سطر · %2$s حرف</string>
+    <string name="editor_stats">%1$s · %2$s حرف</string>
     <string name="editor_unsaved">تغييرات غير محفوظة</string>
     <string name="editor_clean">محفوظ</string>
     <string name="editor_leave_title">حفظ التغييرات؟</string>
@@ -566,6 +566,14 @@
         <item quantity="few">ستُحذف %d عناصر نهائيًا.</item>
         <item quantity="many">سيُحذف %d عنصرًا نهائيًا.</item>
         <item quantity="other">سيُحذف %d عنصر نهائيًا.</item>
+    </plurals>
+    <plurals name="editor_lines_n">
+        <item quantity="zero">لا أسطر</item>
+        <item quantity="one">سطر واحد</item>
+        <item quantity="two">سطران</item>
+        <item quantity="few">%s أسطر</item>
+        <item quantity="many">%s سطرًا</item>
+        <item quantity="other">%s سطر</item>
     </plurals>
     <plurals name="home_files_n">
         <item quantity="zero">لا ملفات</item>

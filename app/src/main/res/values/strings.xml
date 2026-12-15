@@ -416,7 +416,7 @@
     <string name="editor_too_big_body">The editor opens text files up to %1$s.</string>
     <string name="editor_not_text">This isn\'t plain text</string>
     <string name="editor_not_text_body">To keep the file safe, only UTF-8 text files can be edited.</string>
-    <string name="editor_stats">%1$s lines · %2$s characters</string>
+    <string name="editor_stats">%1$s · %2$s characters</string>
     <string name="editor_unsaved">Unsaved changes</string>
     <string name="editor_clean">Saved</string>
     <string name="editor_leave_title">Save your changes?</string>
@@ -496,6 +496,10 @@
     <plurals name="trash_empty_body">
         <item quantity="one">%d item will be deleted permanently.</item>
         <item quantity="other">%d items will be deleted permanently.</item>
+    </plurals>
+    <plurals name="editor_lines_n">
+        <item quantity="one">%s line</item>
+        <item quantity="other">%s lines</item>
     </plurals>
     <plurals name="home_files_n">
         <item quantity="one">%s file</item>

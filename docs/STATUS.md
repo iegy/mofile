@@ -1,6 +1,6 @@
 # STATUS
 
-Last updated: 2026-12-15 · version **1.0.0-beta1, build 2** (beta, not stable)
+Last updated: 2026-12-15 · version **1.0.0-beta1, build 3** (beta, not stable)
 
 | Milestone | State | Evidence |
 |---|---|---|
@@ -11,6 +11,15 @@ Last updated: 2026-12-15 · version **1.0.0-beta1, build 2** (beta, not stable)
 | M4 Search & space | Done (code + JVM) | T13–T15 on JVM; search/space screens on emulator |
 | M5 Tools | Partial | ZIP and batch rename done (JVM tests). Two panes on wide windows (≥840dp, can be turned off in Settings) with independent history per pane, and a quick switch between the last two folders on phones (emulator tests). TalkBack, 200% font and a real tablet NOT RUN |
 | M6 Delivery | Partial | CI, debug APKs, unsigned release APK/AAB, docs. No reference-phone measurements, no signed release, no upgrade test |
+
+## Build 3 (2026-12-15), the owner's six ideas
+- **Home:** storage card with a usage ring and an Analyze button, categories with size and count, shortcuts the owner can add, remove and reorder, recent files grouped by day, places.
+- **Large files:** a screen of the biggest files with size filters (50 MB to 1 GB), select and move to the trash.
+- **Favourites:** pinned folders now live on their own screen.
+- **Text editor:** edit text files up to 512 KB from the viewer; strict UTF-8 (BOM kept), refuses binary files, saves through a temporary file and an atomic move, warns before overwriting a file that changed meanwhile, and asks before leaving with unsaved changes.
+- **Send with Jisr:** files go to the owner's Jisr app on the same phone with a temporary read grant. MoFile still has no INTERNET permission; it can see only the Jisr package.
+- **Look:** softer navy and turquoise colours, rounder shapes, fade and scale transitions between screens.
+- **Fixed during review:** the index never removed rows for deleted files when Android kept one folder closed (like Android/data); it now cleans up whenever the storage root was read and the walk wasn't cut short.
 
 ## Owner's first phone test (2026-12-15) and what changed
 - **Rename and Create ZIP "did not work":** opening the Rename, Create ZIP or New folder dialog closed the app (focus was requested before the dialog window existed). Fixed in `0c2f2bd`. `RealFlowsTest` now drives the real menus (long-press, ⋮, dialog, confirm) on a phone layout, a portrait tablet and a landscape tablet with two panes; all pass on the emulator.

@@ -81,9 +81,9 @@ class Indexer(
         val queue = ArrayDeque<Pair<NodeRef, String>>()
         queue.add(s.rootRef to "")
         var scanned = 0
-        var complete = true
         // A folder Android keeps closed (Android/data on recent versions) must not stop old rows from being cleaned,
-        // or deleted files would stay in Home, search and large files forever. Only a cut-short walk keeps them.
+        // or deleted files would stay in Home, search and large files forever, and the scan would never count as complete.
+        // Only an unreadable root or a cut-short walk keeps old rows and marks the index incomplete.
         var truncated = false
         var rootListed = false
         val batch = ArrayList<IndexedEntryEntity>(BATCH)
@@ -91,7 +91,7 @@ class Indexer(
         while (queue.isNotEmpty() && coroutineContext.isActive) {
             val (dir, prefix) = queue.removeFirst()
             val children = (b.list(dir) as? StorageResult.Ok)?.value
-            if (children == null) { complete = false; continue }
+            if (children == null) continue
             if (dir == s.rootRef) rootListed = true
             for (c in children) {
                 if (c.isDirectory && c.name == TrashManager.TRASH_DIR) continue
@@ -104,13 +104,13 @@ class Indexer(
                     db.index().upsert(batch.toList()); batch.clear()
                     publish(sourceId, IndexState(true, scanned, _state.value[sourceId]?.finishedAt, false))
                 }
-                if (scanned >= maxEntries) { complete = false; truncated = true; queue.clear(); break }
+                if (scanned >= maxEntries) { truncated = true; queue.clear(); break }
             }
         }
         if (batch.isNotEmpty()) db.index().upsert(batch)
         val finished = coroutineContext.isActive
         if (finished && rootListed && !truncated) db.index().deleteStale(sourceId, gen)
-        publish(sourceId, IndexState(false, scanned, if (finished) System.currentTimeMillis() else _state.value[sourceId]?.finishedAt, finished && complete))
+        publish(sourceId, IndexState(false, scanned, if (finished) System.currentTimeMillis() else _state.value[sourceId]?.finishedAt, finished && rootListed && !truncated))
     }
 
     /** Incremental refresh of one folder's direct children after a change made in MoFile. */

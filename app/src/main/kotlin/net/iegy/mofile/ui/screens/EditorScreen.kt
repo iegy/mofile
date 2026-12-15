@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.TextFieldValue
@@ -132,7 +133,7 @@ fun EditorScreen() {
                     }
                     val lines = value.text.count { it == '\n' } + 1
                     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(stringResource(R.string.editor_stats, Fmt.number(ctx, lines), Fmt.number(ctx, value.text.length)), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.editor_stats, pluralStringResource(R.plurals.editor_lines_n, lines, Fmt.number(ctx, lines)), Fmt.number(ctx, value.text.length)), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(stringResource(if (dirty) R.string.editor_unsaved else R.string.editor_clean), style = MaterialTheme.typography.labelMedium,
                             color = if (dirty) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
