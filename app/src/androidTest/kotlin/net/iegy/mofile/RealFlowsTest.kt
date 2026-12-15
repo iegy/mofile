@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -218,6 +219,8 @@ class RealFlowsTest {
             repeat(6) { list.performTouchInput { swipeDown(durationMillis = 120) } }
             compose.waitForIdle()
             shot("big-scrolled")
+            list.performScrollToIndex(0)
+            compose.waitForIdle()
             // Rename inside the big folder too.
             val t2 = System.currentTimeMillis()
             menuOn("file_0000.txt", R.string.rename)

@@ -177,7 +177,6 @@ fun NameDialog(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val fr = remember { FocusRequester() }
-    LaunchedEffect(Unit) { fr.requestFocus() }
     fun submit() = scope.launch {
         val err = validate(value.text.trim())
         if (err == null) onConfirm(value.text.trim()) else error = err
@@ -186,6 +185,10 @@ fun NameDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
+            // The dialog draws in its own window, a frame after this composable; asking for focus from outside
+            // it threw "FocusRequester is not initialized" and closed the app the moment Rename or Create ZIP opened.
+            // Asking from inside the dialog's own content, after its text field is attached, is safe.
+            LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
             OutlinedTextField(
                 value = value,
                 onValueChange = { value = it; error = null },

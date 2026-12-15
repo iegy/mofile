@@ -104,7 +104,7 @@ fun SearchScreen() {
     val granted = sources.filter { it.accessState == AccessState.GRANTED }
 
     LaunchedEffect(Unit) {
-        if (initial.isNullOrEmpty()) fr.requestFocus()
+        if (initial.isNullOrEmpty()) runCatching { fr.requestFocus() }
         c.ui.searchText.value = null
         // Index anything not scanned yet; the coverage line below says how complete it is.
         granted.forEach { s -> if (c.db.index().countForSource(s.id) == 0) c.indexer.scan(s.id) }

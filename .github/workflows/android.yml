@@ -118,7 +118,7 @@ jobs:
             adb logcat -c || true
             if [ -n "$TEST_CLASS" ]; then ./gradlew --no-daemon "-Pandroid.testInstrumentationRunnerArguments.class=net.iegy.mofile.$TEST_CLASS" :app:connectedFullDebugAndroidTest || touch device-tests-failed; else ./gradlew --no-daemon -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true :app:connectedScopedDebugAndroidTest :app:connectedFullDebugAndroidTest || touch device-tests-failed; fi
             mkdir -p screens
-            adb logcat -d -v time > screens/logcat.txt || true
+            adb logcat -d -v time | tail -n 20000 > screens/logcat.txt || true
             adb logcat -d -b crash -v time > screens/logcat-crash.txt || true
             adb pull /sdcard/Android/data/net.iegy.mofile.scoped/files/screens screens/scoped || true
             adb pull /sdcard/Android/data/net.iegy.mofile/files/screens screens/full || true
@@ -137,7 +137,8 @@ jobs:
   publish-builds:
     name: Publish test builds to the builds branch (manual)
     needs: [ build, device-tests ]
-    if: github.event_name == 'workflow_dispatch' && inputs.device_tests && inputs.publish_builds
+    # Publishes even when a device test failed, so its screenshots, timings and logcat can be read.
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.device_tests && inputs.publish_builds && needs.build.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -164,6 +165,7 @@ jobs:
           cp ../in/apks/* "$sha/"
           cp -r ../in/device/screens/. "$sha/screenshots/" || true
           find ../in/device -name '*.xml' -path '*androidTest-results*' -exec cp {} "$sha/test-results/" \; || true
+          [ "${{ needs.device-tests.result }}" = success ] || echo "Device tests did not pass (${{ needs.device-tests.result }}). These builds are for diagnosis only." > "$sha/DEVICE-TESTS-FAILED.txt"
           printf '# Test builds for %s\n\nDebug APKs are installable test builds. Files marked UNSIGNED are not signed and cannot be installed as is.\nCI run: %s/%s/actions/runs/%s\n' "${{ github.sha }}" "${{ github.server_url }}" "${{ github.repository }}" "${{ github.run_id }}" > "$sha/README.md"
           git add -A
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Test builds for $sha"
