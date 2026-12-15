@@ -109,8 +109,9 @@ fun FileRow(
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            val info = subtitle ?: if (e.isDirectory) Fmt.shortDate(ctx, e.modified)
-            else Fmt.size(ctx, e.size) + " · " + Fmt.shortDate(ctx, e.modified)
+            val info = subtitle ?: remember(e.isDirectory, e.size, e.modified) {
+                if (e.isDirectory) Fmt.shortDate(ctx, e.modified) else Fmt.size(ctx, e.size) + " · " + Fmt.shortDate(ctx, e.modified)
+            }
             Text(info, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         trailing?.invoke()

@@ -32,8 +32,12 @@ object Fmt {
     fun shortDate(ctx: Context, millis: Long?): String {
         if (millis == null || millis <= 0) return ctx.getString(R.string.date_unknown)
         val locale = ctx.resources.configuration.locales[0] ?: Locale.getDefault()
-        return DateFormat.getDateInstance(DateFormat.MEDIUM, locale).format(Date(millis))
+        // Building a DateFormat is costly and this runs for every row while scrolling: reuse one per locale.
+        val f = synchronized(shortDates) { shortDates.getOrPut(locale) { DateFormat.getDateInstance(DateFormat.MEDIUM, locale) } }
+        return synchronized(f) { f.format(Date(millis)) }
     }
+
+    private val shortDates = HashMap<Locale, DateFormat>()
 
     fun speed(ctx: Context, bytesPerSec: Double): String =
         if (bytesPerSec <= 0.0) "" else ctx.getString(R.string.speed_fmt, Formatter.formatShortFileSize(ctx, bytesPerSec.toLong()))

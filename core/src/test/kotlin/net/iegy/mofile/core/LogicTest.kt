@@ -49,6 +49,15 @@ class LogicTest {
         assertEquals(listOf("File1.txt", "file2.txt", "file10.txt", "ملف ٢", "ملف ١٠"), l)
     }
 
+    @Test fun naturalOrderIgnoresLeadingZerosAndOrdersBigFolders() {
+        assertEquals(0, Integer.signum(NaturalOrder.compare("a007b", "a007b")))
+        assertTrue(NaturalOrder.compare("file_0002.txt", "file_0010.txt") < 0)
+        assertTrue(NaturalOrder.compare("file_10.txt", "file_009.txt") > 0)
+        assertTrue(NaturalOrder.compare("x01", "x1") != 0) // equal numbers, then the longer name comes later
+        val names = (0 until 3000).map { "file_%04d.txt".format(it) }.shuffled(java.util.Random(7))
+        assertEquals((0 until 3000).map { "file_%04d.txt".format(it) }, names.sortedWith(NaturalOrder))
+    }
+
     @Test fun t04_copyIntoSelfOrDescendantBlocked() {
         val src = "s|/a"
         assertEquals(true, Preflight.isInsideSelf(src, listOf("s|/a/b/c", "s|/a/b", "s|/a", "s|/")))

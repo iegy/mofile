@@ -362,13 +362,13 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
                     val onLong: (Entry) -> Unit = { e -> onActivate(); if (selecting) vm.rangeTo(e, list) else vm.toggle(e) }
                     if (prefs.grid) {
                         LazyVerticalGrid(GridCells.Adaptive(112.dp), Modifier.fillMaxSize(), state = gridState) {
-                            items(list, key = { it.ref.key() }) { e ->
+                            items(list, key = { it.ref.key() }, contentType = { if (it.isDirectory) 0 else 1 }) { e ->
                                 FileCell(e, c.actions.imageModelSync(st.source, e), e.ref.key() in st.selection || e.ref.key() == flash, { onClick(e) }, { onLong(e) })
                             }
                         }
                     } else {
                         LazyColumn(Modifier.fillMaxSize(), state = listState) {
-                            items(list, key = { it.ref.key() }) { e ->
+                            items(list, key = { it.ref.key() }, contentType = { if (it.isDirectory) 0 else 1 }) { e ->
                                 FileRow(e, c.actions.imageModelSync(st.source, e), e.ref.key() in st.selection || e.ref.key() == flash, compact, onClick = { onClick(e) }, onLongClick = { onLong(e) })
                             }
                         }

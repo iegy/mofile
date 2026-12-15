@@ -131,10 +131,18 @@ object NaturalOrder : Comparator<String> {
                 val sj = j
                 while (i < a.length && digitValue(a[i]) >= 0) i++
                 while (j < b.length && digitValue(b[j]) >= 0) j++
-                val na = a.substring(si, i).map { digitValue(it) }.dropWhile { it == 0 }
-                val nb = b.substring(sj, j).map { digitValue(it) }.dropWhile { it == 0 }
-                if (na.size != nb.size) return na.size - nb.size
-                for (k in na.indices) if (na[k] != nb[k]) return na[k] - nb[k]
+                // Compare the two numbers without allocating (this runs for every pair while sorting a folder).
+                var za = si
+                while (za < i && digitValue(a[za]) == 0) za++
+                var zb = sj
+                while (zb < j && digitValue(b[zb]) == 0) zb++
+                val la = i - za
+                val lb = j - zb
+                if (la != lb) return la - lb
+                for (k in 0 until la) {
+                    val d = digitValue(a[za + k]) - digitValue(b[zb + k])
+                    if (d != 0) return d
+                }
             } else {
                 val x = ca.lowercaseChar()
                 val y = cb.lowercaseChar()
