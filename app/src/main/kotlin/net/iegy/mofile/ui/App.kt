@@ -32,6 +32,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -119,6 +121,7 @@ fun MoFileRoot(c: AppContainer, startRoute: String?, onStartRouteConsumed: () ->
     val snack = remember { SnackbarHostState() }
     val message by c.ui.message.collectAsState()
     val selecting by c.ui.selecting.collectAsState()
+    val archiveJob by c.archives.current.collectAsState()
     val basket by c.basket.items.collectAsState(initial = emptyList())
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
@@ -151,6 +154,8 @@ fun MoFileRoot(c: AppContainer, startRoute: String?, onStartRouteConsumed: () ->
         Scaffold(
             snackbarHost = { SnackbarHost(snack) },
             bottomBar = {
+                Column {
+                ArchiveBar()
                 if (top && !selecting) Column {
                     AnimatedVisibility(basket.isNotEmpty()) { BasketBar(basket.size) { nav.navigate(Routes.BASKET) } }
                     NavigationBar {
@@ -159,9 +164,10 @@ fun MoFileRoot(c: AppContainer, startRoute: String?, onStartRouteConsumed: () ->
                         NavItem(Icons.Filled.PieChart, R.string.nav_space, route == Routes.SPACE) { nav.tab(Routes.SPACE) }
                     }
                 }
+                }
             },
         ) { pad ->
-            NavHost(nav, startDestination = start, modifier = Modifier.padding(bottom = if (top && !selecting) pad.calculateBottomPadding() else 0.dp)) {
+            NavHost(nav, startDestination = start, modifier = Modifier.padding(bottom = if ((top && !selecting) || archiveJob != null) pad.calculateBottomPadding() else 0.dp)) {
                 composable(Routes.ACCESS) { AccessScreen() }
                 composable(Routes.HOME) { HomeScreen() }
                 composable(Routes.BROWSE) {
@@ -204,6 +210,32 @@ private fun BasketBar(count: Int, onOpen: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Text(pluralStringResource(R.plurals.basket_bar, count, count), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
             Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.open))
+        }
+    }
+}
+
+/** Progress of a ZIP being made or extracted, on every screen, with a cancel button. */
+@Composable
+private fun ArchiveBar() {
+    val c = LocalC.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val job by c.archives.current.collectAsState()
+    val j = job ?: return
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    val title = if (j.kind == net.iegy.mofile.data.ArchiveJobs.Kind.CREATE) R.string.archive_creating else R.string.archive_extracting_name
+                    Text(stringResource(title, j.name), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.MiddleEllipsis)
+                    val done = Fmt.size(ctx, j.doneBytes)
+                    Text(if (j.totalBytes != null && j.totalBytes > 0) stringResource(R.string.archive_progress, done, Fmt.size(ctx, j.totalBytes)) else done,
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                androidx.compose.material3.TextButton({ c.archives.cancel() }, Modifier.semantics { contentDescription = ctx.getString(R.string.archive_cancel_desc) }) { Text(stringResource(R.string.cancel)) }
+            }
+            val total = j.totalBytes
+            if (total != null && total > 0) androidx.compose.material3.LinearProgressIndicator(progress = { (j.doneBytes.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+            else androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
         }
     }
 }

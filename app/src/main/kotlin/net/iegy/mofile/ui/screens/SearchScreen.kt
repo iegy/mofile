@@ -110,7 +110,10 @@ fun SearchScreen() {
         granted.forEach { s -> if (c.db.index().countForSource(s.id) == 0) c.indexer.scan(s.id) }
     }
     LaunchedEffect(text) { parsed = QueryParser.parse(text) }
-    LaunchedEffect(parsed, scope0, indexCount) {
+    // While a scan runs the count changes every few thousand files; search again only every 20,000, and once at the end.
+    val indexing = idx.values.any { it.running }
+    val indexKey = if (indexing) indexCount / 20_000 else indexCount
+    LaunchedEffect(parsed, scope0, indexKey) {
         if (parsed.isEmpty) { results = emptyList(); return@LaunchedEffect }
         delay(200)
         busy = true

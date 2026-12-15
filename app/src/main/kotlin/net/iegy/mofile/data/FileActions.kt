@@ -48,7 +48,11 @@ class FileActions(
         val b = sources.backend(s)
         val chain = b.ancestors(ref)?.reversed() ?: listOf(ref)
         chain.map { r ->
-            val label = if (r.id == s.rootId) s.label else (b.stat(r) as? StorageResult.Ok)?.value?.name ?: r.id
+            val label = when {
+                r.id == s.rootId -> s.label
+                s.kind == SourceKind.LOCAL_FS -> java.io.File(r.id).name // the path already holds the name: no stat per level
+                else -> (b.stat(r) as? StorageResult.Ok)?.value?.name ?: r.id
+            }
             r to label
         }
     }
@@ -57,8 +61,15 @@ class FileActions(
     suspend fun nameProblem(parent: NodeRef, name: String, except: NodeRef? = null): String? = io {
         FileNames.validate(name)?.let { return@io it }
         val s = sources.get(parent.sourceId) ?: return@io "unavailable"
-        val existing = (sources.backend(s).list(parent) as? StorageResult.Ok)?.value ?: return@io null
-        if (existing.any { it.name.equals(name, ignoreCase = true) && it.ref != except }) "exists" else null
+        val b = sources.backend(s)
+        // Changing only the letter case of the item being renamed is never a clash with itself.
+        if (except != null) {
+            val own = (b.stat(except) as? StorageResult.Ok)?.value?.name
+            if (own != null && own.equals(name, ignoreCase = true)) return@io null
+        }
+        // One lookup instead of listing (and stat-ing) the whole folder on every check.
+        val found = (b.findChild(parent, name) as? StorageResult.Ok)?.value ?: return@io null
+        if (found.ref != except) "exists" else null
     }
 
     suspend fun createFolder(parent: NodeRef, name: String): StorageResult<Entry> = engine.exclusive {

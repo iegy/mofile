@@ -36,15 +36,20 @@ class LocalBackend(private val sourceId: String, rootPath: String) : StorageBack
         return p == r || p.startsWith(r.trimEnd('/') + "/")
     }
 
-    private fun entry(f: File, parent: NodeRef?): Entry? {
+    /**
+     * [dirWritable] is the parent folder's writability when the caller already knows it (a listing): checking
+     * access three times per child on shared storage (a FUSE filesystem) made big folders and indexing slow.
+     */
+    private fun entry(f: File, parent: NodeRef?, dirWritable: Boolean? = null): Entry? {
         val attrs = try {
             Files.readAttributes(f.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
         } catch (e: Exception) {
             return null
         }
         val isDir = attrs.isDirectory
-        val parentWritable = f.parentFile?.canWrite() ?: false
-        val writable = f.canWrite()
+        val parentWritable = dirWritable ?: (f.parentFile?.canWrite() ?: false)
+        val writable = dirWritable ?: f.canWrite()
+        val readable = if (dirWritable != null && !isDir) true else f.canRead()
         return Entry(
             ref = ref(f),
             parent = parent,
@@ -54,7 +59,7 @@ class LocalBackend(private val sourceId: String, rootPath: String) : StorageBack
             size = if (isDir || attrs.isSymbolicLink) null else attrs.size(),
             modified = attrs.lastModifiedTime().toMillis().takeIf { it > 0 },
             caps = Capabilities(
-                canRead = f.canRead(),
+                canRead = readable,
                 canWrite = writable && !isDir,
                 canDelete = parentWritable,
                 canRename = parentWritable,
@@ -86,7 +91,8 @@ class LocalBackend(private val sourceId: String, rootPath: String) : StorageBack
         val d = checkScope(dir) ?: return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED, "outside source")
         if (!d.exists()) return@guard StorageResult.Failure(ErrorCode.NOT_FOUND)
         val kids = d.listFiles() ?: return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED, "list denied")
-        StorageResult.Ok(kids.mapNotNull { entry(it, dir) })
+        val dw = d.canWrite()
+        StorageResult.Ok(kids.mapNotNull { entry(it, dir, dw) })
     }
 
     override fun stat(ref: NodeRef): StorageResult<Entry> = guard {

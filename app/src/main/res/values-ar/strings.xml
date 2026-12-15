@@ -129,6 +129,11 @@
     <string name="to_basket">السلة المؤقتة</string>
     <string name="to_trash">إلى السلة</string>
     <string name="new_folder_default">مجلد جديد</string>
+    <string name="archive_busy">هناك أرشيف آخر قيد التنفيذ. انتظر حتى ينتهي أو ألغه.</string>
+    <string name="archive_creating">جارٍ ضغط %1$s</string>
+    <string name="archive_extracting_name">جارٍ فك ضغط %1$s</string>
+    <string name="archive_progress">%1$s من %2$s</string>
+    <string name="archive_cancel_desc">إلغاء الأرشيف</string>
     <string name="zip_working">جارٍ إنشاء ZIP…</string>
     <string name="zip_done">تم إنشاء %s</string>
     <string name="delete_permanent_body">ستُحذف هذه العناصر نهائيًا ولا يمكن استعادتها.</string>

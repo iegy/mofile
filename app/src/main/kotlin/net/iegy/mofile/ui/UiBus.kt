@@ -44,6 +44,10 @@ class UiBus {
     /** true while the browser is in selection mode: the bottom navigation is replaced by selection actions. */
     val selecting = MutableStateFlow(false)
 
+    /** A folder whose contents changed from work that outlives the screen (key, time); open panes showing it reload. */
+    val changed = MutableStateFlow<Pair<String, Long>?>(null)
+    fun folderChanged(ref: NodeRef) { changed.value = ref.key() to System.nanoTime() }
+
     /** Set when a search result opened the browser: Back returns to the results instead of walking up. */
     val returnToSearch = MutableStateFlow(false)
 }

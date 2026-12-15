@@ -151,22 +151,22 @@ fun DestinationScreen() {
                 c.indexer.refreshFolder(dest)
                 nav.popBackStack()
             }
-            DestMode.EXTRACT, DestMode.ZIP_CREATE -> scope.launch {
-                val zip = r.zipSource ?: return@launch
-                busy = true
-                c.ui.message.value = ctx.getString(R.string.zip_extracting)
+            DestMode.EXTRACT, DestMode.ZIP_CREATE -> {
+                val zip = r.zipSource ?: return
                 val folderName = FileNames.split(zip.name).first.ifBlank { "archive" }
-                val res = c.zipTools.extract(zip, r.zipEntries.toSet().ifEmpty { null }, dest, folderName, onBytes = {}, cancelled = { false })
-                busy = false
-                c.ui.dest.value = null
-                c.indexer.refreshFolder(dest)
-                c.ui.message.value = when {
-                    res.ok && res.rejected.isEmpty() -> ctx.getString(R.string.zip_extracted, res.written)
-                    res.ok -> ctx.getString(R.string.zip_extracted_skipped, res.written, res.rejected.size)
-                    else -> errorText(ctx, res.code)
+                val started = c.archives.extract(zip, r.zipEntries.toSet().ifEmpty { null }, dest, folderName) { res ->
+                    c.indexer.refreshFolder(dest)
+                    c.ui.folderChanged(dest)
+                    c.ui.message.value = when {
+                        res.ok && res.rejected.isEmpty() -> ctx.getString(R.string.zip_extracted, res.written)
+                        res.ok -> ctx.getString(R.string.zip_extracted_skipped, res.written, res.rejected.size)
+                        else -> errorText(ctx, res.code)
+                    }
+                    res.result?.let { c.ui.highlight.value = null; c.ui.openLocation.value = it.ref }
                 }
+                if (!started) { c.ui.message.value = ctx.getString(R.string.archive_busy); return }
+                c.ui.dest.value = null
                 nav.popBackStack()
-                res.result?.let { c.openInBrowser(nav, it.ref) }
             }
         }
     }

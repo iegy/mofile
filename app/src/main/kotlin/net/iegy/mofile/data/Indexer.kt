@@ -3,6 +3,7 @@ package net.iegy.mofile.data
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,6 +37,14 @@ class Indexer(
     val state: StateFlow<Map<String, IndexState>> = _state.asStateFlow()
     private val jobs = HashMap<String, Job>()
 
+    /**
+     * Scans run on one low-priority thread: a whole-device scan on a real phone touches hundreds of thousands of
+     * files and must never compete with the screen or with the person's own file work.
+     */
+    private val scanDispatcher = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); r.run() }, "mofile-index")
+    }.asCoroutineDispatcher()
+
     fun row(e: Entry, path: String, generation: Long) = IndexedEntryEntity(
         refKey = e.ref.key(), sourceId = e.ref.sourceId, parentKey = e.parent?.key(), originalName = e.name,
         searchKey = ArabicNormalizer.normalize(e.name), mime = e.mime, size = e.size, modified = e.modified,
@@ -47,7 +56,7 @@ class Indexer(
         if (jobs[sourceId]?.isActive == true) return
         val st = _state.value[sourceId]
         if (!force && st?.complete == true && st.finishedAt != null && System.currentTimeMillis() - st.finishedAt < 10 * 60_000L) return
-        jobs[sourceId] = scope.launch(Dispatchers.IO) { runScan(sourceId) }
+        jobs[sourceId] = scope.launch(scanDispatcher) { runScan(sourceId) }
     }
 
     fun scanAll(force: Boolean = false) {
@@ -67,7 +76,7 @@ class Indexer(
         queue.add(s.rootRef to "")
         var scanned = 0
         var complete = true
-        val batch = ArrayList<IndexedEntryEntity>(500)
+        val batch = ArrayList<IndexedEntryEntity>(BATCH)
         publish(sourceId, IndexState(true, 0, _state.value[sourceId]?.finishedAt, false))
         while (queue.isNotEmpty() && coroutineContext.isActive) {
             val (dir, prefix) = queue.removeFirst()
@@ -79,7 +88,8 @@ class Indexer(
                 batch += row(c, path, gen)
                 scanned++
                 if (c.isDirectory) queue.add(c.ref to path)
-                if (batch.size >= 500) {
+                // Fewer, bigger writes: every write makes the open screens that watch the index query it again.
+                if (batch.size >= BATCH) {
                     db.index().upsert(batch.toList()); batch.clear()
                     publish(sourceId, IndexState(true, scanned, _state.value[sourceId]?.finishedAt, false))
                 }
@@ -106,4 +116,6 @@ class Indexer(
         val present = rows.map { it.refKey }.toSet()
         db.index().childKeys(dir.key()).filter { it !in present }.forEach { db.index().deleteOne(it) }
     }
+
+    private companion object { const val BATCH = 3000 }
 }

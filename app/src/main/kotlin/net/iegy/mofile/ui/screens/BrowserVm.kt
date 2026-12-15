@@ -82,6 +82,7 @@ class BrowserVm(app: Application) : AndroidViewModel(app) {
         open(t.ref)
     }
 
+    @Synchronized
     fun reload() {
         val ref = _state.value.location ?: run { _state.update { it.copy(loading = false, source = null, crumbs = emptyList()) }; return }
         loadJob?.cancel()

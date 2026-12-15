@@ -131,6 +131,11 @@
     <string name="to_basket">Basket</string>
     <string name="to_trash">Trash</string>
     <string name="new_folder_default">New folder</string>
+    <string name="archive_busy">Another archive is still being made. Wait for it to finish or cancel it.</string>
+    <string name="archive_creating">Compressing %1$s</string>
+    <string name="archive_extracting_name">Extracting %1$s</string>
+    <string name="archive_progress">%1$s of %2$s</string>
+    <string name="archive_cancel_desc">Cancel archive</string>
     <string name="zip_working">Creating ZIP…</string>
     <string name="zip_done">Created %s</string>
     <string name="delete_permanent_body">These items will be deleted permanently and can\'t be restored.</string>

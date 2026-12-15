@@ -190,6 +190,8 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
         }
     }
     LaunchedEffect(Unit) { if (st.location != null) vm.reload() }
+    val changed by c.ui.changed.collectAsState()
+    LaunchedEffect(changed) { if (changed != null && changed?.first == st.location?.key()) vm.reload() }
 
     val listState = remember(st.location) { vm.savedScroll(st.location).let { LazyListState(it.first, it.second) } }
     val gridState = remember(st.location) { vm.savedScroll(st.location).let { LazyGridState(it.first, it.second) } }
@@ -223,7 +225,7 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
     fun trashSelected() {
         val items = selected()
         vm.clearSelection()
-        scope.launch {
+        c.scope.launch {
             val left = c.trashEntries(ctx, items)
             vm.reload()
             if (left.isNotEmpty()) notRecoverable = left
@@ -391,7 +393,7 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
             onDismiss = { newFolder = false },
         ) { name ->
             newFolder = false
-            scope.launch {
+            c.scope.launch {
                 when (val r = c.actions.createFolder(parent, name)) {
                     is StorageResult.Ok -> { c.indexer.refreshFolder(parent); vm.reload(); c.ui.highlight.value = r.value.ref.key() }
                     is StorageResult.Failure -> c.ui.message.value = errorText(ctx, r.code)
@@ -408,7 +410,7 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
         ) { n ->
             renaming = null
             vm.clearSelection()
-            if (n != e.name) scope.launch { if (c.renameOne(ctx, e, n)) vm.reload() }
+            if (n != e.name) c.scope.launch { if (c.renameOne(ctx, e, n)) vm.reload() }
         }
     }
     zipping?.let { items ->
@@ -421,14 +423,14 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
         ) { name ->
             zipping = null
             vm.clearSelection()
-            scope.launch {
-                c.ui.message.value = ctx.getString(R.string.zip_working)
-                val r = c.zipTools.create(items.map { it.ref }, parent, name, onBytes = {}, cancelled = { false })
+            val total = if (items.any { it.isDirectory }) null else items.sumOf { it.size ?: 0L }
+            val started = c.archives.create(items.map { it.ref }, parent, name, total) { r ->
                 c.indexer.refreshFolder(parent)
-                vm.reload()
+                c.ui.folderChanged(parent)
                 c.ui.message.value = if (r.ok) ctx.getString(R.string.zip_done, r.result?.name ?: name) else errorText(ctx, r.code)
                 r.result?.let { c.ui.highlight.value = it.ref.key() }
             }
+            if (!started) c.ui.message.value = ctx.getString(R.string.archive_busy)
         }
     }
     confirmPermanent?.let { items ->
@@ -440,7 +442,7 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
         ) {
             confirmPermanent = null
             vm.clearSelection()
-            scope.launch { c.deletePermanently(ctx, items); vm.reload() }
+            c.scope.launch { c.deletePermanently(ctx, items); vm.reload() }
         }
     }
     notRecoverable?.let { items ->
@@ -451,7 +453,7 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
             onDismiss = { notRecoverable = null },
         ) {
             notRecoverable = null
-            scope.launch { c.deletePermanently(ctx, items); vm.reload() }
+            c.scope.launch { c.deletePermanently(ctx, items); vm.reload() }
         }
     }
 }
