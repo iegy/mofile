@@ -15,6 +15,10 @@ on:
         description: "Copy APKs, AABs, test results and screenshots to the 'builds' branch (needs device_tests)"
         type: boolean
         default: false
+      test_class:
+        description: "Only this instrumentation test class, full flavor only (empty = everything)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -103,14 +107,19 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Run connected tests and capture screenshots (API 34)
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TEST_CLASS: ${{ inputs.test_class }}
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
           disable-animations: true
           script: |
-            ./gradlew --no-daemon -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true :app:connectedScopedDebugAndroidTest :app:connectedFullDebugAndroidTest || touch device-tests-failed
+            adb logcat -c || true
+            if [ -n "$TEST_CLASS" ]; then ./gradlew --no-daemon "-Pandroid.testInstrumentationRunnerArguments.class=net.iegy.mofile.$TEST_CLASS" :app:connectedFullDebugAndroidTest || touch device-tests-failed; else ./gradlew --no-daemon -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true :app:connectedScopedDebugAndroidTest :app:connectedFullDebugAndroidTest || touch device-tests-failed; fi
             mkdir -p screens
+            adb logcat -d -v time > screens/logcat.txt || true
+            adb logcat -d -b crash -v time > screens/logcat-crash.txt || true
             adb pull /sdcard/Android/data/net.iegy.mofile.scoped/files/screens screens/scoped || true
             adb pull /sdcard/Android/data/net.iegy.mofile/files/screens screens/full || true
             adb shell getprop ro.build.version.release > screens/device.txt; adb shell getprop ro.product.model >> screens/device.txt
