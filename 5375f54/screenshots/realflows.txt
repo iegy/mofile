@@ -1,0 +1,36 @@
+--------- beginning of main
+12-15 07:01:13.074 I/RealFlows( 5999): [big] seeded in 8310ms
+12-15 07:01:14.965 I/RealFlows( 5999): [big] listed 3000 entries in 753ms
+12-15 07:01:15.471 I/RealFlows( 5999): [big] first row visible after 1259ms
+12-15 07:01:23.605 I/RealFlows( 5999): [big] rename in big folder: 1505ms
+12-15 07:01:24.428 I/RealFlows( 5999): [big] gfxinfo:
+12-15 07:01:24.428 I/RealFlows( 5999): Total frames rendered: 77
+12-15 07:01:24.428 I/RealFlows( 5999): Janky frames: 70 (90.91%)
+12-15 07:01:24.428 I/RealFlows( 5999): Janky frames (legacy): 55 (71.43%)
+12-15 07:01:24.428 I/RealFlows( 5999): 50th percentile: 53ms
+12-15 07:01:24.428 I/RealFlows( 5999): 90th percentile: 250ms
+12-15 07:01:24.428 I/RealFlows( 5999): 95th percentile: 300ms
+12-15 07:01:24.428 I/RealFlows( 5999): 99th percentile: 800ms
+12-15 07:01:24.428 I/RealFlows( 5999): Number Slow UI thread: 46
+12-15 07:01:24.428 I/RealFlows( 5999): Number Frame deadline missed: 70
+12-15 07:01:24.428 I/RealFlows( 5999): Number Frame deadline missed (legacy): 54
+12-15 07:01:24.428 I/RealFlows( 5999): 50th gpu percentile: 13ms
+12-15 07:01:24.428 I/RealFlows( 5999): 90th gpu percentile: 4950ms
+12-15 07:01:31.469 I/RealFlows( 5999): [phone] open folder: 377ms
+12-15 07:01:32.647 I/RealFlows( 5999): [phone] rename on disk: 50ms
+12-15 07:01:33.017 I/RealFlows( 5999): [phone] rename shown: 369ms
+12-15 07:01:33.626 I/RealFlows( 5999): [phone] second rename: 50ms
+12-15 07:01:34.293 I/RealFlows( 5999): [phone] zip on disk: 50ms
+12-15 07:01:35.225 I/RealFlows( 5999): [phone] zip of two files: 50ms
+12-15 07:01:38.255 I/RealFlows( 5999): [tablet2p] open folder: 328ms
+12-15 07:01:39.554 I/RealFlows( 5999): [tablet2p] rename on disk: 50ms
+12-15 07:01:39.719 I/RealFlows( 5999): [tablet2p] rename shown: 164ms
+12-15 07:01:40.687 I/RealFlows( 5999): [tablet2p] second rename: 50ms
+12-15 07:01:41.790 I/RealFlows( 5999): [tablet2p] zip on disk: 51ms
+12-15 07:01:43.188 I/RealFlows( 5999): [tablet2p] zip of two files: 50ms
+12-15 07:01:46.651 I/RealFlows( 5999): [tablet] open folder: 191ms
+12-15 07:01:47.605 I/RealFlows( 5999): [tablet] rename on disk: 50ms
+12-15 07:01:47.748 I/RealFlows( 5999): [tablet] rename shown: 143ms
+12-15 07:01:48.420 I/RealFlows( 5999): [tablet] second rename: 50ms
+12-15 07:01:49.225 I/RealFlows( 5999): [tablet] zip on disk: 51ms
+12-15 07:01:50.243 I/RealFlows( 5999): [tablet] zip of two files: 50ms

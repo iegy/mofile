@@ -1,0 +1,12 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuite name="net.iegy.mofile.RealFlowsTest" tests="4" failures="0" errors="0" skipped="0" time="46.958" timestamp="2026-12-15T07:01:51" hostname="localhost">
+  <properties>
+    <property name="device" value="emulator-5554 - 14" />
+    <property name="flavor" value="full" />
+    <property name="project" value=":app" />
+  </properties>
+  <testcase name="largeFolder_opensAndScrolls" classname="net.iegy.mofile.RealFlowsTest" time="26.168" />
+  <testcase name="phone_renameAndZipThroughTheMenus" classname="net.iegy.mofile.RealFlowsTest" time="4.938" />
+  <testcase name="tabletLandscapeTwoPanes_renameAndZip" classname="net.iegy.mofile.RealFlowsTest" time="8.563" />
+  <testcase name="tablet_renameAndZipThroughTheMenus" classname="net.iegy.mofile.RealFlowsTest" time="6.734" />
+</testsuite>
