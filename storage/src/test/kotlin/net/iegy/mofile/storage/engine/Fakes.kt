@@ -43,7 +43,8 @@ class FakeOps : OperationDao {
     override suspend fun insertOp(op: OperationEntity) { opsMap[op.id] = op; bump() }
     override suspend fun insertItems(items: List<OperationItemEntity>) { items.forEach { itemsMap[it.id] = it }; bump() }
     override suspend fun updateOp(op: OperationEntity) { opsMap[op.id] = op; bump() }
-    override suspend fun updateItem(item: OperationItemEntity) { itemsMap[item.id] = item; bump() }
+    var itemWrites = 0
+    override suspend fun updateItem(item: OperationItemEntity) { itemWrites++; itemsMap[item.id] = item; bump() }
     override fun observeActiveCount(): Flow<Int> = tick.map { opsMap.values.count { it.state == "RUNNING" } }
     override suspend fun clearFinishedOps() {}
     override suspend fun clearOrphanItems() {}

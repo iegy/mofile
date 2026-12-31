@@ -84,7 +84,8 @@ data class RunResult(val opId: String, val outcome: BatchOutcome, val moved: Lis
 
 /**
  * Copy/move engine (spec §5). Rules enforced here:
- *  - every state change is persisted before the external effect and confirmed after it;
+ *  - whatever [recover] needs is persisted before each external effect and confirmed after it. Steps in between
+ *    ([step]) stay in memory: writing all ten of them took longer than copying a small file;
  *  - data is written to a uniquely named temp entry, verified, then committed by rename;
  *  - nothing is ever overwritten: conflicts become "keep both" or "skip";
  *  - a non-atomic move deletes the source only after a full SHA-256 re-read of the destination matches and the
@@ -292,6 +293,16 @@ class OperationEngine(
         var current: String? = null
         val destNames = HashMap<String, MutableSet<String>>()
         fun isCancelled() = op.id in cancelled
+
+        private val places = HashMap<String, Pair<Long, Pair<Source, StorageBackend>>>()
+
+        /** The place behind [key] while access to it holds. Asked again every second, not several times per file. */
+        suspend fun place(key: String): Pair<Source, StorageBackend>? {
+            val id = NodeRef.fromKey(key)?.sourceId ?: return null
+            val now = System.nanoTime()
+            places[id]?.let { (at, p) -> if (now - at < 1_000_000_000L) return p }
+            return sourceAndBackend(key)?.also { places[id] = now to it }
+        }
     }
 
     suspend fun run(opId: String): RunResult = lane.withLock {
@@ -352,6 +363,12 @@ class OperationEngine(
         val from = ItemState.valueOf(i.state)
         if (from != s) StateMachine.require(from, s)
         return save(i.copy(state = s.name, errorCode = code, errorDetail = detail))
+    }
+
+    /** A checked transition kept in memory, saved together with the next [save] or [to]. */
+    private fun step(i: OperationItemEntity, s: ItemState): OperationItemEntity {
+        StateMachine.require(ItemState.valueOf(i.state), s)
+        return i.copy(state = s.name)
     }
 
     private fun crash(step: String, i: OperationItemEntity) {
@@ -423,10 +440,10 @@ class OperationEngine(
     // ------------------------------------------------------------ files
 
     private suspend fun runFile(ctx: Ctx, item0: OperationItemEntity, destParent: NodeRef): OperationItemEntity {
-        var item = to(item0, ItemState.PREFLIGHT)
+        var item = step(item0, ItemState.PREFLIGHT)
         ctx.current = item.srcName
-        val src = sourceAndBackend(item.srcKey) ?: return fail(item, ErrorCode.ACCESS_DENIED)
-        val dst = sourceAndBackend(destParent.key()) ?: return fail(item, ErrorCode.UNAVAILABLE, "destination")
+        val src = ctx.place(item.srcKey) ?: return fail(item, ErrorCode.ACCESS_DENIED)
+        val dst = ctx.place(destParent.key()) ?: return fail(item, ErrorCode.UNAVAILABLE, "destination")
         val (_, sb) = src
         val (_, db) = dst
         val srcRef = NodeRef.fromKey(item.srcKey)!!
@@ -435,7 +452,7 @@ class OperationEngine(
             is StorageResult.Failure -> return fail(item, s.code)
             is StorageResult.Unsupported -> return fail(item, ErrorCode.UNAVAILABLE)
         }
-        item = save(item.copy(srcSize = before.size, srcModified = before.modified))
+        item = item.copy(srcSize = before.size, srcModified = before.modified)
         val policy = ConflictPolicy.valueOf(item.itemPolicy ?: ConflictPolicy.KEEP_BOTH.name)
 
         // Same-volume atomic move: provider rename/move semantics are known, no copy needed.
@@ -473,8 +490,7 @@ class OperationEngine(
         if (free != null && before.size != null && free < before.size!!) return fail(item, ErrorCode.NO_SPACE)
 
         val tmpName = tempName(item.id, finalWanted)
-        item = save(item.copy(tempName = tmpName, finalName = finalWanted))
-        item = to(item, ItemState.RUNNING)
+        item = to(item.copy(tempName = tmpName, finalName = finalWanted), ItemState.RUNNING)
         crash("before-temp", item)
         val temp = when (val c = db.createExclusive(destParent, tmpName, "application/octet-stream", directory = false, assumeAbsent = true)) {
             is StorageResult.Ok -> c.value
@@ -492,9 +508,9 @@ class OperationEngine(
             is CopyOutcome.Done -> Unit
         }
         val done = copied as CopyOutcome.Done
-        item = save(item.copy(srcHash = done.sha256, bytes = done.bytes))
+        item = item.copy(srcHash = done.sha256, bytes = done.bytes)
         crash("after-write", item)
-        item = to(item, ItemState.VERIFYING)
+        item = step(item, ItemState.VERIFYING)
 
         // The source must be the same file we started with (T07).
         val after = (sb.stat(srcRef) as? StorageResult.Ok)?.value
@@ -528,6 +544,7 @@ class OperationEngine(
             ctx.destNames.remove(destParent.key())
             val next = decideName(ctx, db, destParent, finalWanted, ConflictPolicy.KEEP_BOTH) as? NameDecision.Use ?: break
             commitName = next.name
+            item = save(item.copy(finalName = commitName)) // so that recovery looks for the right name
             renamed = db.rename(temp.ref, commitName)
         }
         val committed: Entry = when (val r = renamed) {
@@ -545,9 +562,11 @@ class OperationEngine(
             }
         }
         namesIn(ctx, db, destParent).apply { remove(temp.name.lowercase()); add(committed.name.lowercase()) }
-        item = save(item.copy(tempKey = null, finalKey = committed.ref.key(), finalName = committed.name))
+        // Not saved yet: until the next save, recovery finds the file by its final name and checks its content.
+        item = item.copy(finalKey = committed.ref.key(), finalName = committed.name)
         before.modified?.let { db.setModified(committed.ref, it) } // best effort: a photo keeps its date
         crash("after-commit", item)
+        item = item.copy(tempKey = null)
 
         if (!ctx.isMove) {
             item = to(item, ItemState.DONE)
@@ -668,8 +687,8 @@ class OperationEngine(
     private suspend fun runFolder(ctx: Ctx, item0: OperationItemEntity, destParent: NodeRef): OperationItemEntity {
         var item = to(item0, ItemState.PREFLIGHT)
         ctx.current = item.srcName
-        val src = sourceAndBackend(item.srcKey) ?: return fail(item, ErrorCode.ACCESS_DENIED)
-        val dst = sourceAndBackend(destParent.key()) ?: return fail(item, ErrorCode.UNAVAILABLE, "destination")
+        val src = ctx.place(item.srcKey) ?: return fail(item, ErrorCode.ACCESS_DENIED)
+        val dst = ctx.place(destParent.key()) ?: return fail(item, ErrorCode.UNAVAILABLE, "destination")
         val sb = src.second
         val db = dst.second
         val srcRef = NodeRef.fromKey(item.srcKey)!!

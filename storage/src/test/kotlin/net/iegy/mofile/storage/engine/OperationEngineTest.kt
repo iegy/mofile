@@ -367,6 +367,7 @@ class OperationEngineTest {
         assertEquals(BatchOutcome.DONE, res.outcome)
         assertEquals(300, b.list()!!.size)
         assertTrue("listed ${srcs.backend("b").lists} times", srcs.backend("b").lists <= 3)
+        assertTrue("${dao.itemWrites} database writes", dao.itemWrites <= 4 * 300)
     }
 
     @Test fun fileAppearingAtTheLastMomentIsNeverReplaced() {
@@ -393,5 +394,15 @@ class OperationEngineTest {
         } finally { hold.countDown() }
         job.join()
         assertTrue(File(b, "big.bin").exists())
+    }
+
+    @Test fun crashRightAfterACopyIsCommittedDoesNotCopyItTwice() = runBlocking {
+        val (id, _) = crashRun("after-commit", OpKind.COPY)
+        engine.recover()
+        assertEquals(ItemState.DONE.name, dao.itemsMap.values.single().state)
+        engine.crashPoint = null
+        engine.prepareRetry(id)
+        engine.run(id)
+        assertEquals(listOf("v.mp4"), names(d))
     }
 }

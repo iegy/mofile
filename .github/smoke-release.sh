@@ -14,15 +14,16 @@ adb install smoke.apk
 adb shell appops set --uid $pkg MANAGE_EXTERNAL_STORAGE allow
 adb logcat -b crash -c || true
 mkdir -p screens/release
-tap() { # tap the first item whose text contains $1
+tap() { # tap the item whose text is $1
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-  b=$(adb shell cat /sdcard/ui.xml | grep -o "text=\"[^\"]*$1[^\"]*\"[^>]*bounds=\"[^\"]*\"" | head -1 | grep -o 'bounds=.*' | grep -o '[0-9]*' | tr '\n' ' ')
+  b=$(adb shell cat /sdcard/ui.xml | grep -o "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | head -1 | grep -o 'bounds=.*' | grep -o '[0-9]*' | tr '\n' ' ')
   set -- $b; [ -n "$4" ] || return 1
   adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 3
 }
 adb shell am start -W -n $pkg/.MainActivity; sleep 6
 adb exec-out screencap -p > screens/release/first.png
-tap "Not now" || tap "ater" || { adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | sort -u; exit 1; }
+adb shell input swipe 160 500 160 80 300; sleep 2
+tap "Later" || { adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | sort -u; exit 1; }
 for r in browse search space large trash basket ops favorites settings about; do
   adb shell am start -W -n $pkg/.MainActivity --es route $r; sleep 3
   adb exec-out screencap -p > screens/release/$r.png

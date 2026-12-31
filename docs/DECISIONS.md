@@ -11,4 +11,8 @@
 | 2026-12-14 | Manual DI (`AppContainer`) | Small app, no annotation processing beyond Room; easy to reason about in tests. |
 | 2026-12-14 | Navigation arguments through `UiBus` | Keeps file paths out of navigation routes and saved state. After process death the affected screen shows "not found" instead of acting on stale data. |
 | 2026-12-14 | Release builds unsigned in CI | No owner signing key is available to CI. Debug APKs are the installable test builds; no shared release key was created. |
+| 2026-12-31 | Separate lanes for copy/move and for small actions | One shared lane made trash and rename wait silently for a long copy. The engine re-checks its source and never replaces a name, so running beside it is safe. |
+| 2026-12-31 | `REQUEST_INSTALL_PACKAGES` in the full flavor only | Without it Android refuses to open an APK from a file manager. Google Play restricts it, so the store build doesn't have it. |
+| 2026-12-31 | Own reader for the ZIP directory | `ZipInputStream` reads the whole archive to list it and fails on names in old code pages; `ZipFile` needs a path and hides the password flag. |
+| 2026-12-31 | One owner signing key, kept outside the repository | CI reads it from four `MOFILE_*` secrets. Without them builds are signed with a throwaway key, as before. |
 | 2026-12-14 | Repository license not chosen | Left to the owner as required by the spec. |

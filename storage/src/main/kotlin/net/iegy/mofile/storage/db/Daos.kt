@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
@@ -166,10 +167,10 @@ interface OperationDao {
     @Insert
     suspend fun insertItems(items: List<OperationItemEntity>)
 
-    @Upsert
+    @Update
     suspend fun updateOp(op: OperationEntity)
 
-    @Upsert
+    @Update
     suspend fun updateItem(item: OperationItemEntity)
 
     @Query("SELECT COUNT(*) FROM operations WHERE state IN ('RUNNING','WAITING_FOR_USER')")

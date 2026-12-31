@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0-beta2, build 4 — 2026-12-31 (beta, not stable)
+Repairs after a full review. Includes everything from `fix/storage-integrity` (pull request 1).
+- **Your files:** copies, moves and extracted files keep their date (local storage; the system folder picker has no way to set it). A move writes the copy to the card before the original is deleted. A file caught by a crash on its way to the trash is found again, including ones lost by earlier builds.
+- **Speed:** copying many files no longer lists the destination again for each one. Trash, rename and new folder no longer wait for a long copy. ZIP files open from their own list instead of being read to the end. Sorting a folder no longer blocks the screen.
+- **ZIP:** Arabic names from old Windows archives; password and free space are checked before anything is written; up to 100,000 entries; a new archive never contains itself.
+- **Search:** no 500-result limit, a word such as "camera" also finds files with that name, categories list exactly their kind, and going back keeps the search.
+- **Lists** update after a copy, move, undo, rename or restore finishes, together with everything inside a moved folder.
+- **Install APKs** from the full edition (new permission; Android still asks each time).
+- **Messages** say how many items really were deleted or restored.
+- **Updates:** builds can be signed with one fixed key. Earlier test builds each had their own, so they have to be uninstalled once.
+
 ## Storage and file safety fixes
 
 - Register each grant in one Room transaction. Older duplicate records remain addressable by ID for recovery. Home, search, large files and analysis use one representative per known overlapping root. A picked folder can still be selected on its own.
