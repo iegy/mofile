@@ -10,6 +10,7 @@ import net.iegy.mofile.AppContainer
 import net.iegy.mofile.core.model.NodeRef
 import net.iegy.mofile.core.ops.BatchOutcome
 import net.iegy.mofile.core.ops.ItemState
+import net.iegy.mofile.core.ops.OpKind
 import net.iegy.mofile.storage.engine.RunResult
 import net.iegy.mofile.ui.foldersChanged
 
@@ -81,8 +82,18 @@ class OpsController(private val app: Application, private val c: AppContainer) {
     internal suspend fun onResult(r: RunResult) {
         c.basket.retarget(r.moved)
         val op = c.db.operations().get(r.opId) ?: return
-        // The index still knows where a moved item was, even for providers that can't say so once it's gone.
-        val from = r.moved.mapNotNull { c.db.index().one(it.oldKey)?.parentKey ?: parentKey(it.oldKey) }
-        c.foldersChanged((from + listOfNotNull(op.destKey)).distinct().mapNotNull { NodeRef.fromKey(it) })
+        val folders = LinkedHashSet<String>()
+        if (op.kind == OpKind.MOVE.name) {
+            // The index still knows where a moved item was, even for providers that can't say so once it's gone.
+            val known = r.moved.map { it.oldKey }.chunked(500).flatMap { c.db.index().byKeys(it) }.associateBy { it.refKey }
+            r.moved.mapNotNullTo(folders) { known[it.oldKey]?.parentKey ?: parentKey(it.oldKey) }
+        }
+        op.destKey?.let { folders += it }
+        c.foldersChanged(folders.mapNotNull { NodeRef.fromKey(it) })
+        // A partial folder move also took some files from deeper inside.
+        if (op.kind == OpKind.MOVE.name && r.outcome != BatchOutcome.DONE) {
+            c.db.operations().items(r.opId).mapNotNull { NodeRef.fromKey(it.srcKey)?.sourceId }.distinct()
+                .forEach { c.indexer.scan(it, force = true) }
+        }
     }
 }

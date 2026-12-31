@@ -144,8 +144,10 @@ object NaturalOrder : Comparator<String> {
                     if (d != 0) return d
                 }
             } else {
-                val x = ca.lowercaseChar()
-                val y = cb.lowercaseChar()
+                // All supported digit scripts must sort on the same side of letters, including
+                // when only one name starts with a number. Otherwise comparisons form cycles.
+                val x = if (digitValue(ca) >= 0) '0' else ca.lowercaseChar()
+                val y = if (digitValue(cb) >= 0) '0' else cb.lowercaseChar()
                 if (x != y) return x.compareTo(y)
                 i++
                 j++

@@ -1,5 +1,8 @@
 package net.iegy.mofile.data
 
+import java.io.InputStream
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -15,15 +18,14 @@ import net.iegy.mofile.core.backend.StorageResult
 import net.iegy.mofile.core.dup.DupCandidate
 import net.iegy.mofile.core.dup.DupGroup
 import net.iegy.mofile.core.dup.DuplicateFinder
+import net.iegy.mofile.core.model.AccessState
 import net.iegy.mofile.core.model.NodeRef
 import net.iegy.mofile.core.model.Source
+import net.iegy.mofile.core.util.Hashing
 import net.iegy.mofile.storage.db.IndexedEntryEntity
 import net.iegy.mofile.storage.db.MoFileDatabase
 import net.iegy.mofile.storage.engine.Identity
 import net.iegy.mofile.storage.repo.SourceRepository
-import java.io.InputStream
-import java.security.MessageDigest
-import java.util.concurrent.ConcurrentHashMap
 
 /** What a space report covered: which places, how many indexed files, when. Shown next to every number. */
 data class SpaceView(
@@ -54,60 +56,86 @@ class SpaceTools(private val db: MoFileDatabase, private val sources: SourceRepo
     val dupProgress: StateFlow<DupProgress> = _dup.asStateFlow()
 
     /** Full hashes kept for the session, keyed by ref+size+modified, so a cancelled scan resumes where it stopped. */
-    private val hashCache = ConcurrentHashMap<String, String>()
+    private val hashCache = object : android.util.LruCache<String, String>(2048) {}
     private val known = ConcurrentHashMap<String, Source>()
 
-    suspend fun report(sourceIds: List<String>, oldDays: Int, largeMb: Int): SpaceView = withContext(Dispatchers.Default) {
-        val srcs = sourceIds.mapNotNull { sources.get(it) }
+    suspend fun report(sourceIds: List<String>, oldDays: Int, largeMb: Int): SpaceView = withContext(Dispatchers.IO) {
+        val srcs = Identity.coverage(sourceIds.mapNotNull { sources.get(it) })
         srcs.forEach { known[it.id] = it }
-        val files = ArrayList<ScanFile>()
+        val ctx = currentCoroutineContext()
         val folderKeys = HashMap<String, String>()
-        val rows = HashMap<String, IndexedEntryEntity>()
-        for (s in srcs) {
-            folderKeys["/${s.id}"] = s.rootRef.key()
-            for (r in db.index().allOfSource(s.id)) {
-                currentCoroutineContext().ensureActive()
-                if (r.isDir) { folderKeys["/${s.id}/${r.path.trim('/')}"] = r.refKey; continue }
-                rows[r.refKey] = r
-                val dir = r.path.trim('/').substringBeforeLast('/', "")
-                files += ScanFile(r.refKey, if (dir.isEmpty()) "/${s.id}" else "/${s.id}/$dir", r.originalName, r.size, r.modified)
+        val rep = db.index().reportCursor(srcs.map { it.id }).use { cur ->
+            val files = sequence {
+                while (cur.moveToNext()) {
+                    ctx.ensureActive()
+                    val key = cur.getString(0)
+                    val id = cur.getString(1)
+                    val path = cur.getString(2).trim('/')
+                    if (cur.getInt(6) != 0) {
+                        folderKeys["/$id/$path"] = key
+                        continue
+                    }
+                    val dir = path.substringBeforeLast('/', "")
+                    yield(ScanFile(key, if (dir.isEmpty()) "/$id" else "/$id/$dir", cur.getString(3),
+                        if (cur.isNull(4)) null else cur.getLong(4), if (cur.isNull(5)) null else cur.getLong(5)))
+                }
             }
+            SpaceAnalysis.report(files.asIterable(), System.currentTimeMillis(), oldDays, largeMb * 1_000_000L)
         }
-        val rep = SpaceAnalysis.report(files, System.currentTimeMillis(), oldDays, largeMb.toLong() * 1_000_000L)
-        SpaceView(rep, srcs, folderKeys, rows, System.currentTimeMillis())
+        val visible = (rep.largestFiles + rep.oldDownloads).map { it.key }.distinct()
+        val rows = db.index().byKeys(visible).associateBy { it.refKey }
+        val folders = rep.largestFolders.mapNotNull { f -> folderKeys[f.path]?.let { f.path to it } }.toMap()
+        SpaceView(rep, srcs, folders, rows, System.currentTimeMillis())
     }
 
+    /** Read only repeated sizes and hash one size group at a time. */
     suspend fun duplicates(view: SpaceView, minBytes: Long = 1): List<DupGroup> = withContext(Dispatchers.IO) {
         val ctx = currentCoroutineContext()
         val byId = view.sources.associateBy { it.id }
-        val cands = view.rows.values.mapNotNull { r ->
-            val size = r.size ?: return@mapNotNull null
-            if (size < minBytes) return@mapNotNull null
-            val s = byId[r.sourceId] ?: return@mapNotNull null
-            val ref = NodeRef.fromKey(r.refKey) ?: return@mapNotNull null
-            DupCandidate(r.refKey, Identity.physicalPath(s, ref) ?: ("ref:" + r.refKey), size)
-        }
-        val sameSize = cands.groupBy { it.size }.values.filter { it.size > 1 }.sumOf { it.size }
-        _dup.value = DupProgress(true, 0, sameSize, false)
+        _dup.value = DupProgress(true, 0, 0, false)
         var hashed = 0
-        val finder = DuplicateFinder(
-            sampleHash = { c -> read(c.key) { sample(it) } },
-            fullHash = { c ->
-                val r = view.rows[c.key]
-                val ck = "${c.key}|${c.size}|${r?.modified}"
-                (hashCache[ck] ?: read(c.key) { full(it) }?.also { hashCache[ck] = it }).also {
-                    hashed++
-                    _dup.value = DupProgress(true, hashed, sameSize, false)
-                }
-            },
-            bytesEqual = { a, b -> bytesEqual(a.key, b.key) },
-            isCancelled = { !ctx.isActive },
-        )
+        val groups = ArrayList<DupGroup>()
         try {
-            val groups = finder.find(cands).sortedByDescending { it.potentialSavings }
-            ctx.ensureActive()
-            _dup.value = DupProgress(false, hashed, sameSize, true)
-            groups
+            db.index().duplicateCursor(byId.keys.toList(), minBytes).use { cur ->
+                val total = cur.count
+                _dup.value = DupProgress(true, 0, total, false)
+                val candidates = ArrayList<DupCandidate>()
+                val modified = HashMap<String, Long>()
+                val finder = DuplicateFinder(
+                    sampleHash = { c -> ctx.ensureActive(); read(c.key) { sample(it) } },
+                    fullHash = { c ->
+                        ctx.ensureActive()
+                        val cacheKey = modified[c.key]?.let { "${c.key}|${c.size}|$it" }
+                        val hash = cacheKey?.let { hashCache.get(it) }
+                            ?: read(c.key) { Hashing.sha256(it) { !ctx.isActive } }?.also {
+                                if (cacheKey != null) hashCache.put(cacheKey, it)
+                            }
+                        _dup.value = DupProgress(true, ++hashed, total, false)
+                        hash
+                    },
+                    bytesEqual = { a, b -> ctx.ensureActive(); bytesEqual(a.key, b.key) { !ctx.isActive } },
+                    isCancelled = { !ctx.isActive },
+                )
+                fun flush() {
+                    groups += finder.find(candidates)
+                    candidates.clear()
+                    modified.clear()
+                }
+                while (cur.moveToNext()) {
+                    ctx.ensureActive()
+                    val size = cur.getLong(1)
+                    if (candidates.isNotEmpty() && size != candidates.first().size) flush()
+                    val key = cur.getString(0)
+                    val ref = NodeRef.fromKey(key) ?: continue
+                    val s = byId[ref.sourceId] ?: continue
+                    if (!cur.isNull(2)) modified[key] = cur.getLong(2)
+                    candidates += DupCandidate(key, Identity.identityKey(s, ref), size)
+                }
+                flush()
+                ctx.ensureActive()
+                _dup.value = DupProgress(false, hashed, total, true)
+            }
+            groups.sortedByDescending { it.potentialSavings }
         } finally {
             if (_dup.value.running) _dup.value = _dup.value.copy(running = false)
         }
@@ -115,7 +143,15 @@ class SpaceTools(private val db: MoFileDatabase, private val sources: SourceRepo
 
     /** Re-check at execution time: every listed file must still hash the same as the one kept. Bypasses the cache. */
     suspend fun stillIdentical(keepKey: String, others: List<String>): Boolean = withContext(Dispatchers.IO) {
-        (others + keepKey).mapNotNull { NodeRef.fromKey(it)?.sourceId }.distinct().forEach { id -> sources.get(id)?.let { known[id] = it } }
+        val distinct = HashSet<String>()
+        for (key in others + keepKey) {
+            val ref = NodeRef.fromKey(key) ?: return@withContext false
+            val source = sources.get(ref.sourceId) ?: return@withContext false
+            if (sources.checkAccess(source) != AccessState.GRANTED || !distinct.add(Identity.identityKey(source, ref))) {
+                return@withContext false
+            }
+            known[source.id] = source
+        }
         val h = read(keepKey) { full(it) } ?: return@withContext false
         others.all { k -> read(k) { full(it) } == h && bytesEqual(keepKey, k) == true }
     }
@@ -144,16 +180,17 @@ class SpaceTools(private val db: MoFileDatabase, private val sources: SourceRepo
         return hex(md.digest())
     }
 
-    private fun bytesEqual(a: String, b: String): Boolean? {
+    private fun bytesEqual(a: String, b: String, cancelled: () -> Boolean = { false }): Boolean? {
         val ia = try { open(a) } catch (e: Exception) { null } ?: return null
         val ib = try { open(b) } catch (e: Exception) { null } ?: run { ia.close(); return null }
-        return try { ia.use { x -> ib.use { y -> sameStreams(x, y) } } } catch (e: Exception) { null }
+        return try { ia.use { x -> ib.use { y -> sameStreams(x, y, cancelled) } } } catch (e: Exception) { null }
     }
 
-    private fun sameStreams(x: InputStream, y: InputStream): Boolean {
+    private fun sameStreams(x: InputStream, y: InputStream, cancelled: () -> Boolean): Boolean {
         val ba = ByteArray(128 * 1024)
         val bb = ByteArray(128 * 1024)
         while (true) {
+            if (cancelled()) return false
             val na = fill(x, ba)
             val nb = fill(y, bb)
             if (na != nb) return false

@@ -83,6 +83,8 @@ class BrowserVm(app: Application) : AndroidViewModel(app) {
                 location = ref, selection = emptySet(), anchor = null, error = null,
                 entries = if (it.location == ref) it.entries else emptyList(),
                 shown = if (it.location == ref) it.shown else emptyList(),
+                crumbs = if (it.location == ref) it.crumbs else emptyList(),
+                source = if (it.location == ref) it.source else null,
                 switchTarget = history.previous,
             )
         }
@@ -104,8 +106,8 @@ class BrowserVm(app: Application) : AndroidViewModel(app) {
 
     @Synchronized
     fun reload() {
-        val ref = _state.value.location ?: run { _state.update { it.copy(loading = false, source = null, crumbs = emptyList()) }; return }
         loadJob?.cancel()
+        val ref = _state.value.location ?: run { _state.update { it.copy(loading = false, source = null, crumbs = emptyList()) }; return }
         loadJob = viewModelScope.launch {
             _state.update { it.copy(loading = true) }
             val src = c.actions.source(ref)
@@ -118,10 +120,14 @@ class BrowserVm(app: Application) : AndroidViewModel(app) {
                         s.copy(source = src, crumbs = crumbs, entries = r.value, shown = list, loading = false, error = null, selection = s.selection.filter { it in keys }.toSet())
                     }
                 }
-                is StorageResult.Failure -> _state.update { it.copy(source = src, crumbs = crumbs, entries = emptyList(), shown = emptyList(), loading = false, error = r.code) }
-                is StorageResult.Unsupported -> _state.update { it.copy(source = src, crumbs = crumbs, entries = emptyList(), shown = emptyList(), loading = false, error = ErrorCode.UNAVAILABLE) }
+                is StorageResult.Failure -> failed(src, crumbs, r.code)
+                is StorageResult.Unsupported -> failed(src, crumbs, ErrorCode.UNAVAILABLE)
             }
         }
+    }
+
+    private fun failed(src: Source?, crumbs: List<Pair<NodeRef, String>>, code: ErrorCode) = _state.update {
+        it.copy(source = src, crumbs = crumbs, entries = emptyList(), shown = emptyList(), selection = emptySet(), anchor = null, loading = false, error = code)
     }
 
     /** Goes to the parent folder, or to the places list from a source root. Returns false when already at places. */

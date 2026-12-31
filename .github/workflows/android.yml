@@ -41,11 +41,24 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           validate-wrappers: true
+      - name: Signing key (only when the owner has added the secrets)
+        env:
+          KEYSTORE: ${{ secrets.MOFILE_KEYSTORE_BASE64 }}
+        run: |
+          # Without a fixed key every run signs with a new one, and Android refuses to install a build over the last one.
+          if [ -n "$KEYSTORE" ]; then
+            printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/mofile.p12"
+            echo "MOFILE_KEYSTORE_FILE=$RUNNER_TEMP/mofile.p12" >> "$GITHUB_ENV"
+          else echo "::warning::MOFILE_KEYSTORE_BASE64 is not set: these builds can't update an installed MoFile"; fi
       - name: Unit tests
         run: ./gradlew --no-daemon --stacktrace :core:test :storage:testDebugUnitTest :app:testScopedDebugUnitTest :app:testFullDebugUnitTest
       - name: Lint
         run: ./gradlew --no-daemon :app:lintScopedDebug :app:lintFullDebug :storage:lintDebug
       - name: Assemble debug APKs and release bundles
+        env:
+          MOFILE_KEYSTORE_PASSWORD: ${{ secrets.MOFILE_KEYSTORE_PASSWORD }}
+          MOFILE_KEY_ALIAS: ${{ secrets.MOFILE_KEY_ALIAS }}
+          MOFILE_KEY_PASSWORD: ${{ secrets.MOFILE_KEY_PASSWORD }}
         run: ./gradlew --no-daemon :app:assembleScopedDebug :app:assembleFullDebug :app:assembleScopedRelease :app:assembleFullRelease :app:bundleFullRelease :app:bundleScopedRelease :app:assembleScopedDebugAndroidTest :app:assembleFullDebugAndroidTest
       - name: Check merged manifests
         run: |
@@ -57,7 +70,8 @@ jobs:
           grep -o 'android.permission.[A-Z_]*' "$scoped" | sort -u | tee manifest-permissions-scoped.txt
           if grep -q MANAGE_EXTERNAL_STORAGE "$scoped"; then echo "scoped must not request MANAGE_EXTERNAL_STORAGE"; exit 1; fi
           grep -q MANAGE_EXTERNAL_STORAGE "$full"
-          for bad in QUERY_ALL_PACKAGES REQUEST_INSTALL_PACKAGES INTERNET BIND_ACCESSIBILITY_SERVICE; do
+          if grep -q REQUEST_INSTALL_PACKAGES "$scoped"; then echo "scoped must not ask to install packages"; exit 1; fi
+          for bad in QUERY_ALL_PACKAGES INTERNET BIND_ACCESSIBILITY_SERVICE; do
             if grep -q "$bad" "$full" "$scoped"; then echo "forbidden permission $bad"; exit 1; fi
           done
       - name: Collect outputs
@@ -68,8 +82,9 @@ jobs:
           sha=$(git rev-parse --short=7 HEAD)
           for f in scoped full; do
             cp app/build/outputs/apk/$f/debug/*.apk out/MoFile-$ver-$f-debug-$sha.apk
-            cp app/build/outputs/apk/$f/release/*.apk out/MoFile-$ver-$f-release-UNSIGNED-$sha.apk 2>/dev/null || true
-            cp app/build/outputs/bundle/${f}Release/*.aab out/MoFile-$ver-$f-release-UNSIGNED-$sha.aab
+            tag=release; [ -n "${MOFILE_KEYSTORE_FILE:-}" ] || tag=release-UNSIGNED
+            cp app/build/outputs/apk/$f/release/*.apk out/MoFile-$ver-$f-$tag-$sha.apk
+            cp app/build/outputs/bundle/${f}Release/*.aab out/MoFile-$ver-$f-$tag-$sha.aab
           done
           cp manifest-permissions-*.txt out/
           (cd out && sha256sum * > SHA256SUMS)
@@ -124,6 +139,7 @@ jobs:
             adb pull /sdcard/Android/data/net.iegy.mofile.scoped/files/screens screens/scoped || true
             adb pull /sdcard/Android/data/net.iegy.mofile/files/screens screens/full || true
             adb shell getprop ro.build.version.release > screens/device.txt; adb shell getprop ro.product.model >> screens/device.txt
+            bash .github/smoke-release.sh || touch device-tests-failed
             test ! -f device-tests-failed
       - uses: actions/upload-artifact@v4
         if: always()

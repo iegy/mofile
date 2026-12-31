@@ -29,7 +29,7 @@ class AppContainer(val app: Application) {
         resolver = app.contentResolver,
         db = db,
         localAccessGranted = { access.allFilesGranted() },
-        onScopeWiped = { wipeImageCache() },
+        onScopeWiped = { id -> scopeWiped(id) },
     )
     val destinations = GatedDestinationDao(db.destinations()) { settings.current.learnDestinations }
     val engine = OperationEngine(sources, db.operations(), destinations)
@@ -50,6 +50,11 @@ class AppContainer(val app: Application) {
         // Reconcile operations interrupted by process death; nothing is resumed automatically.
         scope.launch { runCatching { engine.recover() } }
         scope.launch { runCatching { trash.reconcile() } }
+    }
+
+    private fun scopeWiped(id: String) {
+        indexer.cancel(id)
+        wipeImageCache()
     }
 
     fun wipeImageCache() {

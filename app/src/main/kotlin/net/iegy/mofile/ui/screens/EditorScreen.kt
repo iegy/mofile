@@ -87,7 +87,7 @@ fun EditorScreen() {
         saving = true
         scope.launch {
             val text = value.text
-            val r = c.actions.saveText(e.ref, text, bom, openedModified, force)
+            val r = c.actions.saveText(e.ref, text, bom, openedModified, force, saved)
             saving = false
             when (r) {
                 SaveOutcome.SAVED -> {

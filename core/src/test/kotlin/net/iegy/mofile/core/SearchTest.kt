@@ -33,6 +33,11 @@ class SearchTest {
         assertTrue(res.any { it.name == "أَحْمَد.txt" })
     }
 
+    @Test fun anOlderExactNameComesBeforeNewerLooseOnes() {
+        val ordered = sequenceOf(cand("xreport.pdf", modified = 3), cand("report.pdf", modified = 2))
+        assertEquals(listOf("report.pdf", "xreport.pdf"), SearchEngine.search(ordered, QueryParser.parse("report"), Instant.EPOCH, cairo).map { it.name })
+    }
+
     @Test fun t13_digitsUnified() {
         assertEquals(ArabicNormalizer.normalize("فاتورة ٥٠٠"), ArabicNormalizer.normalize("فاتوره 500"))
         val q = QueryParser.parse("٥٠٠")

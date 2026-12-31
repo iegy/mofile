@@ -2,6 +2,10 @@ package net.iegy.mofile
 
 import android.os.Environment
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import net.iegy.mofile.DeviceSupport.c
@@ -56,6 +60,39 @@ class DeviceFlowsTest {
     private fun ref(f: File) = NodeRef(src.id, f.absolutePath)
     private suspend fun entry(f: File): Entry = (c.actions.stat(ref(f)) as StorageResult.Ok).value
     private fun allFiles(): List<File> = root.walkTopDown().filter { it.isFile }.toList()
+
+    @Test fun concurrentRegistrationAndRecursiveIndexCleanup() = runBlocking {
+        val nested = File(root, "folder_%").apply { mkdirs() }
+        val registrations = List(12) {
+            async(Dispatchers.IO) { requireNotNull(c.sources.ensureLocalRoot(nested.path, "nested")) }
+        }.awaitAll()
+        val child = registrations.first()
+        try {
+            assertEquals(1, c.db.sources().all().count { it.grant == nested.path })
+            assertEquals(setOf(child.id), registrations.map { it.id }.toSet())
+            val first = file("folder_%/sub/one.txt", "hello")
+            val sibling = file("folder_X/sub/two.txt", "hello")
+            c.indexer.scan(src.id, force = true)
+            withTimeout(15_000) { c.indexer.state.first { it[src.id]?.complete == true } }
+            c.indexer.scan(child.id, force = true)
+            withTimeout(15_000) { c.indexer.state.first { it[child.id]?.complete == true } }
+            val view = c.spaceTools.report(listOf(child.id, src.id), 30, 100)
+            assertEquals(2, view.report.scannedFiles)
+            assertEquals(10L, view.report.knownBytes)
+            assertEquals(2, c.spaceTools.duplicates(view).single().members.size)
+            val trashed = c.trash.trash(listOf(ref(nested))).single()
+            assertEquals(TrashOutcome.TRASHED, trashed.outcome)
+            c.indexer.refreshFolder(src.rootRef)
+            assertEquals(null, c.db.index().one(ref(first).key()))
+            assertTrue(c.db.index().one(ref(sibling).key()) != null)
+            assertEquals(RestoreOutcome.RESTORED, c.trash.restore(trashed.recordId!!).outcome)
+            c.indexer.refreshFolder(src.rootRef)
+            withTimeout(15_000) { c.indexer.state.first { it[src.id]?.complete == true && c.db.index().one(ref(first).key()) != null } }
+            assertEquals(2, c.spaceTools.report(listOf(src.id), 30, 100).report.scannedFiles)
+        } finally {
+            c.sources.remove(child.id)
+        }
+    }
 
     /** T03: four items from three folders, one added twice, survive as four references and copy no bytes. */
     @Test fun t03_basketHoldsFourReferencesOnly() = runBlocking {
@@ -149,5 +186,55 @@ class DeviceFlowsTest {
         c.trash.reconcile()
         assertEquals(RestoreOutcome.RESTORED, c.trash.restore(id).outcome)
         assertEquals("notes", f.readText())
+    }
+
+    // ---- build 4
+
+    /** On the real shared storage, not a temp folder: the date must survive Android's storage layer too. */
+    @Test fun copyAndZipKeepDatesOnSharedStorage() = runBlocking {
+        val old = 1_600_000_000_000L
+        val f = file("A/photo.bin", ByteArray(50_000) { 4 }).apply { setLastModified(old) }
+        val dest = File(root, "B").apply { mkdirs() }
+        val report = c.engine.preflight(OpKind.COPY, listOf(ref(f)), ref(dest))
+        assertEquals(BatchOutcome.DONE, c.engine.run(c.engine.enqueue(report, ConflictPolicy.KEEP_BOTH)).outcome)
+        assertEquals(old, File(dest, "photo.bin").lastModified())
+        val zip = c.zipTools.create(listOf(ref(f)), ref(dest), "p.zip", {}, { false })
+        val out = c.zipTools.extract(zip.result!!, null, ref(dest), "out", {}, { false })
+        assertTrue(out.ok)
+        assertEquals(old, File(dest, "out/photo.bin").lastModified())
+    }
+
+    /** Copying many small files must grow with their number, not with its square. */
+    @Test fun copyingManyFilesStaysQuick() = runBlocking {
+        fun run(n: Int): Long {
+            repeat(n) { file("S$n/f$it.txt", "x$it") }
+            val dest = File(root, "D$n").apply { mkdirs() }
+            val report = runBlocking { c.engine.preflight(OpKind.COPY, File(root, "S$n").listFiles()!!.map { ref(it) }, ref(dest)) }
+            val t0 = System.nanoTime()
+            runBlocking { assertEquals(BatchOutcome.DONE, c.engine.run(c.engine.enqueue(report, ConflictPolicy.KEEP_BOTH)).outcome) }
+            assertEquals(n, dest.list()!!.size)
+            return (System.nanoTime() - t0) / 1_000_000
+        }
+        val small = run(200)
+        val big = run(1000)
+        android.util.Log.i("RealFlows", "copy 200 files: $small ms, 1000 files: $big ms")
+        assertTrue("200 files $small ms, 1000 files $big ms", big < small * 12)
+    }
+
+    /** Old Arabic Windows archives (code page 1256) list and extract with their real names on Android itself. */
+    @Test fun oldArabicZipOnAndroid() = runBlocking {
+        val name = "\u062A\u0642\u0631\u064A\u0631 \u0627\u0644\u0634\u0647\u0631.txt"
+        val z = File(root, "old.zip")
+        java.util.zip.ZipOutputStream(z.outputStream(), java.nio.charset.Charset.forName("windows-1256")).use {
+            it.putNextEntry(java.util.zip.ZipEntry(name)); it.write(65); it.closeEntry()
+        }
+        assertEquals(listOf(name), c.zipTools.list(entry(z)).items.map { it.path })
+        assertTrue(c.zipTools.extract(entry(z), null, ref(root), "out", {}, { false }).ok)
+        assertEquals("A", File(root, "out/$name").readText())
+    }
+
+    /** Throws if the permission is missing from the manifest, which is what stopped APK files from opening. */
+    @Test fun fullEditionMayAskToInstallApps() {
+        DeviceSupport.app.packageManager.canRequestPackageInstalls()
     }
 }

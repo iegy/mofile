@@ -118,4 +118,11 @@ class ZipToolsTest {
         assertEquals("pack (1).zip", r.result!!.name)
         assertTrue(a.list()!!.none { it.startsWith(".mofile") })
     }
+
+    @Test fun zippingAFolderIntoItselfLeavesTheNewArchiveOut() {
+        val d = File(a, "d").apply { mkdirs() }; File(d, "x.txt").writeText("x")
+        val r = runBlocking { zip.create(listOf(srcs.ref("a", d)), srcs.ref("a", d), "me.zip", {}, { false }) }
+        assertTrue(r.ok)
+        assertEquals(listOf("d", "d/x.txt"), runBlocking { zip.list(r.result!!) }.items.map { it.path })
+    }
 }

@@ -47,8 +47,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.iegy.mofile.R
@@ -66,6 +69,7 @@ import net.iegy.mofile.core.search.SearchEngine
 import net.iegy.mofile.core.search.SizeOp
 import net.iegy.mofile.storage.db.IndexedEntryEntity
 import net.iegy.mofile.storage.db.SavedFilterEntity
+import net.iegy.mofile.storage.engine.Identity
 import net.iegy.mofile.ui.Fmt
 import net.iegy.mofile.ui.LocalC
 import net.iegy.mofile.ui.LocalNav
@@ -75,8 +79,6 @@ import net.iegy.mofile.ui.components.FileRow
 import net.iegy.mofile.ui.components.SectionTitle
 import net.iegy.mofile.ui.openEntry
 import net.iegy.mofile.ui.openInBrowser
-import java.time.Instant
-import java.time.ZoneId
 
 fun IndexedEntryEntity.toEntry(): Entry? {
     val ref = NodeRef.fromKey(refKey) ?: return null
@@ -104,7 +106,6 @@ fun SearchScreen() {
     var scope0 by remember { mutableStateOf<String?>(null) } // null = all places
     val sources by c.sources.sources.collectAsState(initial = emptyList())
     val idx by c.indexer.state.collectAsState()
-    val indexCount by remember { c.db.index().observeCount() }.collectAsState(initial = 0)
     val filters by remember { c.db.filters().observe() }.collectAsState(initial = emptyList())
     val fr = remember { FocusRequester() }
     val granted = sources.filter { it.accessState == AccessState.GRANTED }
@@ -116,17 +117,20 @@ fun SearchScreen() {
         c.ui.searchText.value = null
         c.ui.searchCategory.value = null
     }
+    // A picked folder inside a whole volume is not counted, scanned or listed twice.
+    val ids = remember(granted, scope0) { Identity.coverage(granted, scope0).map { it.id } }
+    val indexCount by remember(ids) { c.db.index().observeCountFor(ids) }.collectAsState(initial = 0)
     // Look for files that arrived since the last scan (a new photo or download). Does nothing within ten minutes of one.
-    LaunchedEffect(granted.map { it.id }) { granted.forEach { c.indexer.scan(it.id) } }
+    LaunchedEffect(ids) { ids.forEach { c.indexer.scan(it) } }
     LaunchedEffect(text, category) { parsed = category?.let { SearchEngine.categoryQuery(it) } ?: QueryParser.parse(text) }
     // While a scan runs the count changes every few thousand files; search again only every 20,000, and once at the end.
-    val indexing = idx.values.any { it.running }
+    val indexing = ids.any { idx[it]?.running == true }
     val indexKey = if (indexing) indexCount / 20_000 else indexCount
-    LaunchedEffect(parsed, scope0, indexKey) {
-        if (parsed.isEmpty) { results = emptyList(); return@LaunchedEffect }
+    LaunchedEffect(parsed, ids, indexKey, indexing, ids.map { idx[it]?.finishedAt }) {
+        busy = false
+        if (parsed.isEmpty || ids.isEmpty()) { results = emptyList(); return@LaunchedEffect }
         delay(200)
         busy = true
-        val ids = granted.map { it.id }.filter { scope0 == null || it == scope0 }
         val found = SearchCollector(parsed, Instant.now(), ZoneId.systemDefault())
         val rowOf = HashMap<String, IndexedEntryEntity>() // only what matched, never the whole phone
         suspend fun show() {
@@ -137,7 +141,7 @@ fun SearchScreen() {
             results = list; pathOf = paths
         }
         try {
-            if (ids.isNotEmpty()) {
+            run {
                 val term = SearchEngine.prefilter(parsed)?.let { likeEscape(it) }
                 var after = ""
                 var shown = false
@@ -151,7 +155,7 @@ fun SearchScreen() {
                     }
                     if (page.size < SEARCH_PAGE) break
                     after = page.last().refKey
-                    if (!shown && hit > 0) { shown = true; show() } // something to look at while the rest is read
+                    if (!shown && hit > 0 && results.isEmpty()) { shown = true; show() } // something to look at while the rest is read
                 }
             }
             show()
@@ -185,9 +189,9 @@ fun SearchScreen() {
             granted.forEach { s -> FilterChip(scope0 == s.id, { scope0 = s.id }, { Text(s.label) }) }
         }
         if (parsed.ignoredDestructiveVerb) Text(stringResource(R.string.search_no_actions), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        val running = idx.values.any { it.running }
+        val running = indexing
         Text(
-            if (running) stringResource(R.string.index_running, idx.values.sumOf { it.scanned }) else stringResource(R.string.index_coverage, indexCount),
+            if (running) stringResource(R.string.index_running, ids.sumOf { idx[it]?.scanned ?: 0 }) else stringResource(R.string.index_coverage, indexCount),
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (busy || running) LinearProgressIndicator(Modifier.fillMaxWidth())

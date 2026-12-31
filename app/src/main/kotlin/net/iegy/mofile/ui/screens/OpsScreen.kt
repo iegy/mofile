@@ -155,7 +155,10 @@ private fun OpDetails(opId: String, onDismiss: () -> Unit) {
     val items by remember(opId) { c.db.operations().observeItems(opId) }.collectAsState(initial = emptyList())
     val o = op ?: return
     val top = items.filter { it.parentItemId == null }
-    val failed = items.filter { it.state == ItemState.FAILED.name || it.state == ItemState.CANCELLED.name || it.state == ItemState.INTERRUPTED.name }
+    val retryable = o.destKey != null && o.state != BatchOutcome.RUNNING.name && items.any {
+        it.state == ItemState.FAILED.name || it.state == ItemState.CANCELLED.name ||
+            (it.state == ItemState.QUEUED.name && o.state == BatchOutcome.INTERRUPTED.name)
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(opTitle(o)) },
@@ -181,7 +184,7 @@ private fun OpDetails(opId: String, onDismiss: () -> Unit) {
         },
         confirmButton = {
             Row {
-                if (failed.isNotEmpty() && o.state != BatchOutcome.RUNNING.name) TextButton({ c.ops.retry(opId); onDismiss() }) { Text(stringResource(R.string.retry_failed)) }
+                if (retryable) TextButton({ c.ops.retry(opId); onDismiss() }) { Text(stringResource(R.string.retry_failed)) }
                 o.destKey?.let { NodeRef.fromKey(it) }?.let { d -> TextButton({ onDismiss(); c.openInBrowser(nav, d) }) { Text(stringResource(R.string.open_destination)) } }
             }
         },

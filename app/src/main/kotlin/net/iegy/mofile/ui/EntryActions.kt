@@ -3,6 +3,7 @@ package net.iegy.mofile.ui
 import android.content.Context
 import android.content.Intent
 import androidx.navigation.NavHostController
+import kotlinx.coroutines.launch
 import net.iegy.mofile.AppContainer
 import net.iegy.mofile.R
 import net.iegy.mofile.core.backend.ErrorCode
@@ -11,8 +12,8 @@ import net.iegy.mofile.core.model.Entry
 import net.iegy.mofile.core.model.NodeRef
 import net.iegy.mofile.core.naming.FileNames
 import net.iegy.mofile.db.PinHelper
-import net.iegy.mofile.storage.engine.RestoreOutcome
 import net.iegy.mofile.storage.engine.TrashOutcome
+import net.iegy.mofile.storage.engine.RestoreOutcome
 
 /** Plain-language text for a name validation key returned by FileActions.nameProblem. */
 fun nameError(ctx: Context, key: String?): String? = when (key) {
@@ -88,12 +89,15 @@ suspend fun AppContainer.addToBasket(ctx: Context, entries: List<Entry>) {
     }
 }
 
-/** After a change made here: update the index and every open pane that shows one of these folders. */
-suspend fun AppContainer.foldersChanged(folders: Collection<NodeRef>) {
+/**
+ * After a change made here: reload every open pane that shows one of these folders, and bring the index up to date in
+ * the background so that nobody waits for it.
+ */
+fun AppContainer.foldersChanged(folders: Collection<NodeRef>) {
     val all = folders.distinct()
     if (all.isEmpty()) return
-    ui.folderChanged(*all.toTypedArray()) // first the screen, then the slower index
-    all.forEach { runCatching { indexer.refreshFolder(it) } }
+    ui.folderChanged(*all.toTypedArray())
+    scope.launch { all.forEach { runCatching { indexer.refreshFolder(it) } } }
 }
 
 /**

@@ -1,5 +1,6 @@
 package net.iegy.mofile.storage.engine
 
+import net.iegy.mofile.core.model.AccessState
 import net.iegy.mofile.core.model.NodeRef
 import net.iegy.mofile.core.model.Source
 import net.iegy.mofile.core.model.SourceKind
@@ -38,13 +39,27 @@ object Identity {
 
     fun normalize(path: String): String {
         var p = path.replace(Regex("/+"), "/").trimEnd('/')
-        if (p.startsWith("/sdcard")) p = "/storage/emulated/0" + p.removePrefix("/sdcard")
-        if (p.startsWith("/storage/self/primary")) p = "/storage/emulated/0" + p.removePrefix("/storage/self/primary")
+        if (isWithin(p, "/sdcard")) p = "/storage/emulated/0" + p.removePrefix("/sdcard")
+        if (isWithin(p, "/storage/self/primary")) p = "/storage/emulated/0" + p.removePrefix("/storage/self/primary")
         return p.ifEmpty { "/" }
     }
 
     /** True when [inner] equals [outer] or lies inside it. */
-    fun isWithin(inner: String, outer: String): Boolean = inner == outer || inner.startsWith("$outer/")
+    fun isWithin(inner: String, outer: String): Boolean = inner == outer || inner.startsWith(outer.trimEnd('/') + "/")
+
+    /**
+     * For totals across places, prefer a whole volume over any tree already inside it.
+     * Individual grants remain browsable and searchable. Never infer overlap from display names.
+     */
+    fun coverage(sources: List<Source>, only: String? = null): List<Source> {
+        val active = sources.filter { it.accessState == AccessState.GRANTED && (only == null || it.id == only) }
+        val roots = active.sortedBy { it.kind != SourceKind.LOCAL_FS }.distinctBy { identityKey(it, it.rootRef) }
+        val paths = roots.associateWith { physicalPath(it, it.rootRef)?.lowercase() }
+        return roots.filter { s ->
+            val path = paths[s] ?: return@filter true
+            paths.none { (other, parent) -> other != s && parent != null && isWithin(path, parent) }
+        }
+    }
 
     /** Stable key used for duplicate detection: physical path when known, else authority + id. */
     fun identityKey(source: Source, ref: NodeRef): String =

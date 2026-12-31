@@ -42,9 +42,13 @@ class SourceRepository(
     override suspend fun accessOf(source: Source): AccessState = checkAccess(source)
     override fun writable(source: Source): Boolean = canWrite(source)
 
-    val sources: Flow<List<Source>> = db.sources().observeAll().map { list -> list.map { it.toModel() } }
+    val sources: Flow<List<Source>> = db.sources().observeAll().map { list -> visibleSources(list) }
 
-    suspend fun all(): List<Source> = db.sources().all().map { it.toModel() }
+    // Older installs can have multiple ids for one grant. Keep old ids resolvable for trash,
+    // basket and history, but expose the same deterministic representative as register().
+    private fun visibleSources(rows: List<SourceEntity>) = rows.distinctBy { it.grant }.map { it.toModel() }
+
+    suspend fun all(): List<Source> = visibleSources(db.sources().all())
 
     suspend fun get(id: String): Source? = db.sources().get(id)?.toModel()
 
@@ -67,8 +71,7 @@ class SourceRepository(
             return@withContext StorageResult.Failure(ErrorCode.ACCESS_DENIED, "not persistable")
         }
         val now = System.currentTimeMillis()
-        val existing = db.sources().byGrant(uri.toString())
-        val id = existing?.id ?: UUID.randomUUID().toString().substring(0, 8)
+        val id = UUID.randomUUID().toString()
         val probe = SafBackend(resolver, id, uri)
         val label = when (val st = probe.stat(net.iegy.mofile.core.model.NodeRef(id, probe.rootDocId))) {
             is StorageResult.Ok -> st.value.name
@@ -77,31 +80,29 @@ class SourceRepository(
         val entity = SourceEntity(
             id = id, kind = SourceKind.SAF_TREE.name, label = label, grant = uri.toString(),
             rootId = probe.rootDocId, accessState = AccessState.GRANTED.name, lastChecked = now,
-            createdAt = existing?.createdAt ?: now,
+            createdAt = now,
         )
-        db.sources().upsert(entity)
-        backends.remove(id)
-        StorageResult.Ok(entity.toModel())
+        val registered = db.sources().register(entity)
+        backends.remove(registered.id)
+        StorageResult.Ok(registered.toModel())
     }
 
     /** Register the shared-storage root for the full flavor. Idempotent. */
     suspend fun ensureLocalRoot(rootPath: String, label: String): Source? = withContext(Dispatchers.IO) {
         if (!localAccessGranted()) return@withContext null
-        val existing = db.sources().byGrant(rootPath)
         val now = System.currentTimeMillis()
         val entity = SourceEntity(
-            id = existing?.id ?: ("local-" + UUID.randomUUID().toString().substring(0, 6)),
+            id = "local-" + UUID.randomUUID(),
             kind = SourceKind.LOCAL_FS.name, label = label, grant = rootPath, rootId = File(rootPath).absolutePath,
-            accessState = AccessState.GRANTED.name, lastChecked = now, createdAt = existing?.createdAt ?: now,
+            accessState = AccessState.GRANTED.name, lastChecked = now, createdAt = now,
         )
-        db.sources().upsert(entity)
-        entity.toModel()
+        db.sources().register(entity).toModel()
     }
 
     /** Re-check every source. Returns sources whose state changed. */
     suspend fun refreshAccess(): List<Source> = withContext(Dispatchers.IO) {
         val changed = ArrayList<Source>()
-        for (s in all()) {
+        for (s in db.sources().all().map { it.toModel() }) {
             val state = checkAccess(s)
             if (state != s.accessState) {
                 db.sources().setState(s.id, state.name, System.currentTimeMillis())
@@ -152,11 +153,13 @@ class SourceRepository(
             } catch (_: SecurityException) {
             }
         }
-        wipeScope(sourceId)
-        db.basket().deleteForSource(sourceId)
-        db.destinations().unpinSource(sourceId)
-        db.sources().delete(sourceId)
-        backends.remove(sourceId)
+        for (row in db.sources().all().filter { it.grant == s.grant }) {
+            db.sources().delete(row.id)
+            wipeScope(row.id)
+            db.basket().deleteForSource(row.id)
+            db.destinations().unpinSource(row.id)
+            backends.remove(row.id)
+        }
     }
 
     private suspend fun wipeScope(sourceId: String) {

@@ -46,12 +46,12 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import net.iegy.mofile.AppContainer
 import net.iegy.mofile.R
@@ -106,7 +106,7 @@ object Routes {
 
 /** Switches to a bottom-bar tab, keeping each tab's own back stack and scroll. */
 fun NavHostController.tab(route: String) = navigate(route) {
-    popUpTo(graph.findStartDestination().id) { saveState = true }
+    popUpTo(Routes.HOME) { saveState = true }
     launchSingleTop = true
     restoreState = true
 }
@@ -130,7 +130,6 @@ fun MoFileRoot(c: AppContainer, startRoute: String?, onStartRouteConsumed: () ->
     val pane0: BrowserVm = viewModel(key = "pane0")
     val pane1: BrowserVm = viewModel(key = "pane1")
     val snack = remember { SnackbarHostState() }
-    val message by c.ui.message.collectAsState()
     val selecting by c.ui.selecting.collectAsState()
     val archiveJob by c.archives.current.collectAsState()
     val basket by c.basket.items.collectAsState(initial = emptyList())
@@ -138,17 +137,20 @@ fun MoFileRoot(c: AppContainer, startRoute: String?, onStartRouteConsumed: () ->
     val route = entry?.destination?.route
     val start = remember { if (c.settings.current.accessChoiceMade) Routes.HOME else Routes.ACCESS }
 
-    LaunchedEffect(message) {
-        val m = message ?: return@LaunchedEffect
-        c.ui.message.value = null
-        snack.showSnackbar(m)
+    // Consume once before suspending. Clearing the event must neither cancel the snackbar
+    // nor replay an old message in the next Activity.
+    LaunchedEffect(c) {
+        c.ui.message.filterNotNull().collect { message ->
+            if (c.ui.message.compareAndSet(message, null)) snack.showSnackbar(message)
+        }
     }
-    val undo by c.ui.undo.collectAsState()
-    LaunchedEffect(undo) {
-        val u = undo ?: return@LaunchedEffect
-        c.ui.undo.value = null
-        val r = snack.showSnackbar(u.message, u.actionLabel, withDismissAction = true, duration = androidx.compose.material3.SnackbarDuration.Long)
-        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) c.scope.launch { u.action() }
+    LaunchedEffect(c) {
+        c.ui.undo.filterNotNull().collect { undo ->
+            if (!c.ui.undo.compareAndSet(undo, null)) return@collect
+            val result = snack.showSnackbar(undo.message, undo.actionLabel, withDismissAction = true,
+                duration = androidx.compose.material3.SnackbarDuration.Long)
+            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) c.scope.launch { undo.action() }
+        }
     }
     // Wait for the first back stack entry: before it exists the NavHost has no graph and navigate() throws.
     val graphReady = entry != null
@@ -162,8 +164,11 @@ fun MoFileRoot(c: AppContainer, startRoute: String?, onStartRouteConsumed: () ->
 
     CompositionLocalProvider(LocalC provides c, LocalNav provides nav) {
         val top = route in Routes.TOP
+        // Nested screens own their action bars. The outer scaffold cannot measure them.
+        val hasActions = selecting || route == Routes.LARGE || route == Routes.ZIP || route == Routes.BASKET ||
+            route == Routes.RENAME || route == Routes.DEST
         Scaffold(
-            snackbarHost = { SnackbarHost(snack) },
+            snackbarHost = { SnackbarHost(snack, Modifier.padding(bottom = if (hasActions) 88.dp else 0.dp)) },
             bottomBar = {
                 Column {
                 ArchiveBar()
