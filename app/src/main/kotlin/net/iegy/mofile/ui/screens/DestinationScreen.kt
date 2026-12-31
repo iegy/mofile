@@ -133,7 +133,7 @@ fun DestinationScreen() {
         listing = scope.launch {
             crumbs = c.actions.breadcrumb(ref)
             folders = when (val l = c.actions.list(ref)) {
-                is StorageResult.Ok -> l.value.filter { it.isDirectory && it.name != TrashManager.TRASH_DIR && (prefs.showHidden || !it.hidden) }
+                is StorageResult.Ok -> l.value.filter { it.isDirectory && !TrashManager.isOwnFolder(it.name) && (prefs.showHidden || !it.hidden) }
                     .sortedWith { a, b -> NaturalOrder.compare(a.name, b.name) }
                 else -> emptyList()
             }

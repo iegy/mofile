@@ -354,7 +354,7 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
                     if (st.error == ErrorCode.ACCESS_DENIED) Button({ nav.navigate(Routes.SOURCES) }) { Text(stringResource(R.string.relink)) }
                     else Button(vm::reload) { Text(stringResource(R.string.retry)) }
                 }
-                list.isEmpty() -> EmptyState(Icons.Filled.FolderOff, stringResource(R.string.folder_empty), if (!prefs.showHidden && st.entries.any { it.hidden && it.name != ".MoFileTrash" }) stringResource(R.string.folder_has_hidden) else null)
+                list.isEmpty() -> EmptyState(Icons.Filled.FolderOff, stringResource(R.string.folder_empty), if (!prefs.showHidden && st.entries.any { it.hidden && !net.iegy.mofile.storage.engine.TrashManager.isOwnFolder(it.name) }) stringResource(R.string.folder_has_hidden) else null)
                 else -> {
                     val compact = prefs.density == Density.COMPACT
                     val onClick: (Entry) -> Unit = { e ->

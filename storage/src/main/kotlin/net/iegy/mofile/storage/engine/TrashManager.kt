@@ -12,6 +12,7 @@ import net.iegy.mofile.core.ops.BatchOutcome
 import net.iegy.mofile.core.ops.ItemState
 import net.iegy.mofile.core.ops.OpKind
 import net.iegy.mofile.core.ops.StateMachine
+import net.iegy.mofile.storage.vault.Vault
 import net.iegy.mofile.storage.db.OperationDao
 import net.iegy.mofile.storage.db.OperationEntity
 import net.iegy.mofile.storage.db.OperationItemEntity
@@ -346,6 +347,9 @@ class TrashManager(
 
     companion object {
         const val TRASH_DIR = ".MoFileTrash"
+
+        /** MoFile's own folders. They are never listed, indexed or offered as a place to put things. */
+        fun isOwnFolder(name: String) = name == TRASH_DIR || name.startsWith(Vault.DIR)
         const val SIDECAR_SUFFIX = ".mofile-trash.json"
         const val MECHANISM = "MOFILE_TRASH"
         const val STATE_MOVING = "MOVING"

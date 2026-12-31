@@ -8,7 +8,11 @@ import java.nio.channels.FileChannel
 
 enum class ErrorCode {
     NOT_FOUND, ACCESS_DENIED, NO_SPACE, ALREADY_EXISTS, IO, INVALID_NAME, CANCELLED,
-    UNAVAILABLE, SOURCE_CHANGED, VERIFY_FAILED, TARGET_INSIDE_SOURCE, TOO_LARGE, UNKNOWN,
+    UNAVAILABLE, SOURCE_CHANGED, VERIFY_FAILED, TARGET_INSIDE_SOURCE, TOO_LARGE,
+    /** The archive is locked and the password is missing or wrong. */
+    PASSWORD,
+    /** One of the files of a multi-part archive is not beside the others. */
+    PART_MISSING, UNKNOWN,
 }
 
 /** Typed result: success, explicit Unsupported, or a failure with a code. Never an implicit success. */

@@ -136,7 +136,7 @@ class Indexer(
             if (dir == start) rootListed = true
             for (c in children) {
                 coroutineContext.ensureActive()
-                if (c.isDirectory && (c.name == TrashManager.TRASH_DIR || !visited.add(c.ref))) continue
+                if (c.isDirectory && (TrashManager.isOwnFolder(c.name) || !visited.add(c.ref))) continue
                 val path = if (parent.isEmpty()) c.name else "$parent/${c.name}"
                 batch += row(c, path, gen)
                 scanned++
@@ -185,7 +185,7 @@ class Indexer(
                 rescan = true
                 return@withLock
             }
-            val rows = children.filterNot { it.isDirectory && it.name == TrashManager.TRASH_DIR }
+            val rows = children.filterNot { it.isDirectory && TrashManager.isOwnFolder(it.name) }
                 .map { row(it, if (parentPath.isEmpty()) it.name else "$parentPath/${it.name}", gen) }
             write(s.id) {
                 val index = db.index()

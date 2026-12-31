@@ -26,12 +26,13 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 data class ZipItem(val path: String, val size: Long?, val isDir: Boolean, val rejected: String?)
-data class ZipListing(val items: List<ZipItem>, val unsupported: Boolean, val truncated: Boolean)
+/** [locked]: a password is needed (or the one given is wrong); [items] is empty when even the names are hidden. */
+data class ZipListing(val items: List<ZipItem>, val unsupported: Boolean, val truncated: Boolean, val locked: Boolean = false, val code: ErrorCode? = null)
 data class ZipOutcome(val ok: Boolean, val code: ErrorCode? = null, val result: Entry? = null, val written: Int = 0, val rejected: List<String> = emptyList())
 
 /**
  * ZIP create, browse and selective extract (spec §5). Originals are never deleted. It takes no lane: it only ever
- * writes a new file or a new folder of its own, so it can run beside a copy.
+ * writes a new file or a new folder of its own, so it can run beside a copy. RAR and 7z are read by [ArchiveTools].
  */
 class ZipTools(
     private val sources: SourceAccess,
@@ -203,93 +204,30 @@ class ZipTools(
             if (free != null && free < need) return@withContext ZipOutcome(false, ErrorCode.NO_SPACE)
         }
         val realName = dir?.associate { it.streamName to it.name }
-        val name = uniqueName(db, destParent, folderName) ?: return@withContext ZipOutcome(false, ErrorCode.IO)
-        val root = when (val r = db.createExclusive(destParent, name, null, directory = true)) {
+        val root = when (val r = ExtractFolder.create(db, destParent, folderName)) {
             is StorageResult.Ok -> r.value
             is StorageResult.Failure -> return@withContext ZipOutcome(false, r.code)
             is StorageResult.Unsupported -> return@withContext ZipOutcome(false, ErrorCode.UNAVAILABLE)
         }
-        val dirs = HashMap<String, NodeRef>()
-        dirs[""] = root.ref
-        // Names used so far in each folder. The root is new and ours, so nothing has to be listed again per file.
-        val used = HashMap<String, MutableSet<String>>()
-        val budget = ZipBudget(limits)
-        val rejected = ArrayList<String>()
-        var partial: NodeRef? = null
-        var written = 0
-        var code: ErrorCode? = null
-        fun dirFor(segments: List<String>): NodeRef? {
-            var cur = ""
-            var ref = root.ref
-            for (seg in segments) {
-                val next = if (cur.isEmpty()) seg else "$cur/$seg"
-                val known = dirs[next.lowercase()]
-                ref = if (known != null) known else {
-                    if (!used.getOrPut(cur.lowercase()) { HashSet() }.add(seg.lowercase())) return null // a file has this name
-                    val d = (db.createExclusive(ref, seg, null, directory = true, assumeAbsent = true) as? StorageResult.Ok)?.value?.ref ?: return null
-                    dirs[next.lowercase()] = d
-                    d
-                }
-                cur = next
-            }
-            return ref
-        }
         val ins: InputStream = (src.openRead(zip.ref) as? StorageResult.Ok)?.value ?: return@withContext ZipOutcome(false, ErrorCode.IO, root)
+        val folder = ExtractFolder(db, root, limits, onBytes, cancelled)
         try {
             // With the directory at hand names are matched byte for byte, so an old code page can't break reading.
             (if (realName != null) ZipInputStream(ins.buffered(), Charsets.ISO_8859_1) else ZipInputStream(ins.buffered())).use { z ->
-                var bytes = 0L
                 while (true) {
-                    if (cancelled()) { code = ErrorCode.CANCELLED; break }
                     val e = z.nextEntry ?: break
-                    if (!budget.onEntry()) { code = ErrorCode.TOO_LARGE; break }
+                    if (!folder.step()) break
                     val entryName = realName?.get(e.name) ?: e.name
-                    val path = entryName.trimEnd('/')
-                    if (!wanted(path)) continue
-                    when (val c = ZipGuard.check(entryName, limits)) {
-                        is ZipPathCheck.Rejected -> { rejected += path; continue }
-                        is ZipPathCheck.Ok -> {
-                            if (c.isDirectory) { if (dirFor(c.segments) == null) rejected += path; continue }
-                            val parent = dirFor(c.segments.dropLast(1))
-                            if (parent == null) { rejected += path; continue }
-                            val names = used.getOrPut(c.segments.dropLast(1).joinToString("/").lowercase()) { HashSet() }
-                            val leaf = FileNames.keepBothName(c.segments.last()) { it.lowercase() in names }
-                            if (leaf == null) { rejected += path; continue }
-                            names += leaf.lowercase()
-                            val f = (db.createExclusive(parent, leaf, FileNames.guessMime(leaf), directory = false, assumeAbsent = true) as? StorageResult.Ok)?.value
-                            if (f == null) { rejected += path; continue }
-                            partial = f.ref
-                            val out = (db.openWrite(f.ref) as? StorageResult.Ok)?.value
-                            if (out == null) { code = ErrorCode.IO; break }
-                            var over = false
-                            out.use { o ->
-                                val buf = ByteArray(64 * 1024)
-                                while (true) {
-                                    if (cancelled()) break
-                                    val n = z.read(buf)
-                                    if (n < 0) break
-                                    if (!budget.onBytes(n.toLong())) { over = true; break }
-                                    o.write(buf, 0, n)
-                                    bytes = safeAdd(bytes, n.toLong())
-                                    onBytes(bytes)
-                                }
-                            }
-                            if (over) { code = ErrorCode.TOO_LARGE; break }
-                            if (cancelled()) { code = ErrorCode.CANCELLED; break }
-                            partial = null
-                            e.time.takeIf { it > 0 }?.let { db.setModified(f.ref, it) }
-                            written++
-                        }
-                    }
+                    if (!wanted(entryName.trimEnd('/'))) continue
+                    if (!folder.put(entryName, e.time) { o -> z.copyTo(o, 64 * 1024) }) break
                 }
             }
         } catch (_: ZipException) {
-            code = code ?: ErrorCode.UNAVAILABLE
+            folder.code = folder.code ?: ErrorCode.UNAVAILABLE
         } catch (_: Exception) {
-            code = code ?: ErrorCode.IO
+            folder.code = folder.code ?: ErrorCode.IO
         }
-        partial?.let { db.delete(it) }
-        ZipOutcome(code == null, code, root, written, rejected)
+        ZipOutcome(folder.code == null, folder.code, root, folder.written, folder.rejected)
     }
 
     private class CancelledZip : Exception()

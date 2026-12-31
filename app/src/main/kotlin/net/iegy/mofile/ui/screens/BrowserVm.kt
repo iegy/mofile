@@ -143,7 +143,7 @@ class BrowserVm(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun arrange(list: List<Entry>, p: Prefs): List<Entry> = withContext(Dispatchers.Default) {
-        sortEntries(list.filter { e -> !(e.isDirectory && e.name == TrashManager.TRASH_DIR) && (p.showHidden || !e.hidden) }, p)
+        sortEntries(list.filter { e -> !(e.isDirectory && TrashManager.isOwnFolder(e.name)) && (p.showHidden || !e.hidden) }, p)
     }
 
     fun toggle(e: Entry) = _state.update { s ->

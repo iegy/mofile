@@ -12,6 +12,7 @@ kotlin {
 
 dependencies {
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.bouncycastle) // Argon2id only; the rest is stripped from the release build
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }
