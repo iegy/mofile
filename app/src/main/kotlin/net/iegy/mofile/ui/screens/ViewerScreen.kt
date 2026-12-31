@@ -194,7 +194,10 @@ private fun Gallery(items: List<Entry>, start: Entry, autoplay: Boolean, onInfo:
 
     fun leave(e: Entry) {
         val rest = items - e
-        if (rest.isEmpty()) nav.popBackStack() else c.ui.viewerList.value = rest
+        if (rest.isEmpty()) { nav.popBackStack(); return }
+        // The neighbour becomes the open file first: the viewer only keeps a list that holds the open file.
+        if (c.ui.viewer.value?.ref == e.ref) c.ui.viewer.value = rest[items.indexOf(e).coerceIn(0, rest.lastIndex)]
+        c.ui.viewerList.value = rest
     }
     fun rotate() {
         val a = window?.context?.activity() ?: return
