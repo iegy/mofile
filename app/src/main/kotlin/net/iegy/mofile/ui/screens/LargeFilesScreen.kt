@@ -163,7 +163,8 @@ fun LargeFilesScreen() {
         confirm = false
         val list = chosen
         scope.launch {
-            c.trashEntries(ctx, list)
+            val left = c.trashEntries(ctx, list)
+            if (left.isNotEmpty()) c.ui.message.value = ctx.getString(R.string.space_dup_not_recoverable, left.size)
             selected = emptySet()
             reloadTick++
         }

@@ -78,6 +78,7 @@ import net.iegy.mofile.ui.components.MoTopBar
 import net.iegy.mofile.ui.components.NameDialog
 import net.iegy.mofile.ui.components.SectionTitle
 import net.iegy.mofile.ui.errorText
+import net.iegy.mofile.ui.foldersChanged
 import net.iegy.mofile.ui.nameError
 import net.iegy.mofile.ui.openInBrowser
 
@@ -148,15 +149,14 @@ fun DestinationScreen() {
                 busy = false
                 c.ui.dest.value = null
                 c.ui.message.value = if (res.finalName != null) ctx.getString(R.string.restored_as, res.finalName) else errorText(ctx, res.code)
-                c.indexer.refreshFolder(dest)
+                c.foldersChanged(listOf(dest))
                 nav.popBackStack()
             }
             DestMode.EXTRACT, DestMode.ZIP_CREATE -> {
                 val zip = r.zipSource ?: return
                 val folderName = FileNames.split(zip.name).first.ifBlank { "archive" }
                 val started = c.archives.extract(zip, r.zipEntries.toSet().ifEmpty { null }, dest, folderName) { res ->
-                    c.indexer.refreshFolder(dest)
-                    c.ui.folderChanged(dest)
+                    c.foldersChanged(listOf(dest))
                     c.ui.message.value = when {
                         res.ok && res.rejected.isEmpty() -> ctx.getString(R.string.zip_extracted, res.written)
                         res.ok -> ctx.getString(R.string.zip_extracted_skipped, res.written, res.rejected.size)

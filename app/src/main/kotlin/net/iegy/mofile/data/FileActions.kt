@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import android.webkit.MimeTypeMap
 import net.iegy.mofile.core.backend.ErrorCode
 import net.iegy.mofile.core.backend.StorageResult
 import net.iegy.mofile.core.model.AccessState
@@ -86,7 +87,9 @@ class FileActions(
     }
 
     fun mimeOf(e: Entry): String = e.mime?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
-        ?: FileNames.guessMime(e.name) ?: "application/octet-stream"
+        ?: FileNames.guessMime(e.name)
+        ?: FileNames.extension(e.name)?.let { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) } // the system knows far more types
+        ?: "application/octet-stream"
 
     /** A readable content URI: the SAF document URI, or a private read-only token for local files. Never a file:// URI. */
     suspend fun contentUri(e: Entry): Uri? = io {

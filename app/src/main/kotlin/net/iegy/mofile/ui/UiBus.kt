@@ -1,8 +1,10 @@
 package net.iegy.mofile.ui
 
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import net.iegy.mofile.core.model.Entry
 import net.iegy.mofile.core.model.NodeRef
+import net.iegy.mofile.core.naming.Category
 
 enum class DestMode { COPY, MOVE, RESTORE, ZIP_CREATE, EXTRACT }
 
@@ -38,17 +40,19 @@ class UiBus {
     val toolRefs = MutableStateFlow<List<Entry>>(emptyList())
     /** Archive opened in the zip browser. */
     val zip = MutableStateFlow<Entry?>(null)
-    /** Search text to prefill (home categories, saved filters). */
+    /** Search text to prefill. */
     val searchText = MutableStateFlow<String?>(null)
+    /** Home category to list in full: exactly the files of that kind. */
+    val searchCategory = MutableStateFlow<Category?>(null)
     /** One-shot message shown by the root snackbar host. */
     val message = MutableStateFlow<String?>(null)
 
     /** true while the browser is in selection mode: the bottom navigation is replaced by selection actions. */
     val selecting = MutableStateFlow(false)
 
-    /** A folder whose contents changed from work that outlives the screen (key, time); open panes showing it reload. */
-    val changed = MutableStateFlow<Pair<String, Long>?>(null)
-    fun folderChanged(ref: NodeRef) { changed.value = ref.key() to System.nanoTime() }
+    /** Keys of folders whose contents changed; open panes showing one of them reload. */
+    val changed = MutableSharedFlow<Set<String>>(extraBufferCapacity = 64)
+    fun folderChanged(vararg refs: NodeRef) { changed.tryEmit(refs.map { it.key() }.toSet()) }
 
     /** Set when a search result opened the browser: Back returns to the results instead of walking up. */
     val returnToSearch = MutableStateFlow(false)

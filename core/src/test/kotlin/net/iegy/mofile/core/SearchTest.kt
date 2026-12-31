@@ -145,4 +145,40 @@ class SearchTest {
         val ny = SearchEngine.range(RelativeDate.TODAY, 0, now, ZoneId.of("America/New_York"))
         assertTrue(tokyo.fromInclusive != ny.fromInclusive)
     }
+
+    // ---- build 4
+
+    private fun find(text: String, vararg c: SearchCandidate) = SearchEngine.search(c.asSequence(), QueryParser.parse(text), Instant.EPOCH, cairo).map { it.name }
+
+    @Test fun filterWordsStillFindFilesWithThatName() {
+        assertEquals(listOf("camera list.txt"), find("camera", cand("camera list.txt"), cand("notes.txt")))
+        assertEquals(listOf("صور الفرح.zip", "IMG_1.jpg"), find("صور", cand("IMG_1.jpg"), cand("صور الفرح.zip"), cand("x.pdf")))
+        assertEquals(listOf("my file.txt"), find("my", cand("my file.txt"), cand("other.txt")))
+        assertEquals(listOf("delete me.txt"), find("delete", cand("delete me.txt"), cand("a.txt")))
+    }
+
+    @Test fun foldersComeUpByNameButNotForPureFilters() {
+        val dir = cand("صور", modified = 0).copy(isDirectory = true)
+        assertEquals(listOf("صور"), find("صور", dir))
+        assertEquals(emptyList<String>(), find("النهارده", dir))
+    }
+
+    @Test fun removingAChipLeavesOnlyTheOtherChips() {
+        val q = QueryParser.parse("صور واتساب").without(Chip.PathHint("whatsapp"))
+        assertEquals(1, SearchEngine.search(sequenceOf(cand("a.jpg"), cand("صور واتساب.txt")), q, Instant.EPOCH, cairo).size)
+    }
+
+    @Test fun aCategoryShowsEveryFileOfItsKindAndNothingElse() {
+        val many = (1..2000).map { cand("$it.jpg") } + cand("images.zip")
+        assertEquals(2000, SearchEngine.search(many.asSequence(), SearchEngine.categoryQuery(Category.IMAGE), Instant.EPOCH, cairo).size)
+    }
+
+    @Test fun prefilterNeverDropsAMatch() {
+        for (t in listOf("camera", "my", "صور فرح", "فواتير pdf", "\"فاتورة 12\"", "delete")) {
+            val q = QueryParser.parse(t)
+            val names = listOf("camera.txt", "my.txt", "صور فرح.zip", "فواتير.pdf", "فاتورة 12.pdf", "delete.txt", "فرح.jpg")
+            val pre = SearchEngine.prefilter(q)
+            for (n in names.map { cand(it) }) if (SearchEngine.matches(n, q, Instant.EPOCH, cairo) != null) assertTrue("$t / ${n.name}", pre == null || pre in n.searchKey)
+        }
+    }
 }

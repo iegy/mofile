@@ -129,7 +129,8 @@ object QueryParser {
             chips += Chip.Name(t)
             i++
         }
-        return ParsedQuery(raw, chips.distinct(), destructiveSeen)
+        // Quotes already ask for an exact name, so there the words add nothing.
+        return ParsedQuery(raw, chips.distinct(), destructiveSeen, if (chips.any { it is Chip.Literal }) emptyList() else n)
     }
 
     /** Parses "500 ميجا", "500mb", "1.5 جيجا" starting at index j. Returns (bytes, nextIndex). */

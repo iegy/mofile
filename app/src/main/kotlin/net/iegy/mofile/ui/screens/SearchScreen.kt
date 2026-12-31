@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -36,12 +37,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -53,12 +56,12 @@ import net.iegy.mofile.core.model.AccessState
 import net.iegy.mofile.core.model.Capabilities
 import net.iegy.mofile.core.model.Entry
 import net.iegy.mofile.core.model.NodeRef
-import net.iegy.mofile.core.search.ArabicNormalizer
 import net.iegy.mofile.core.search.Chip
 import net.iegy.mofile.core.search.ParsedQuery
 import net.iegy.mofile.core.search.QueryParser
 import net.iegy.mofile.core.search.RelativeDate
 import net.iegy.mofile.core.search.SearchCandidate
+import net.iegy.mofile.core.search.SearchCollector
 import net.iegy.mofile.core.search.SearchEngine
 import net.iegy.mofile.core.search.SizeOp
 import net.iegy.mofile.storage.db.IndexedEntryEntity
@@ -80,6 +83,8 @@ fun IndexedEntryEntity.toEntry(): Entry? {
     return Entry(ref, parentKey?.let { NodeRef.fromKey(it) }, originalName, isDir, mime, size, modified, Capabilities())
 }
 
+private const val SEARCH_PAGE = 5000
+
 private fun likeEscape(s: String) = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 /** S08: natural-language search over the local index, with editable chips. It never changes files. */
@@ -89,8 +94,9 @@ fun SearchScreen() {
     val nav = LocalNav.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val initial by c.ui.searchText.collectAsState()
-    var text by remember { mutableStateOf(initial ?: "") }
+    // Saved, so coming back from an opened result finds the same search and not an empty page.
+    var text by rememberSaveable { mutableStateOf(c.ui.searchText.value ?: "") }
+    var category by rememberSaveable { mutableStateOf(c.ui.searchCategory.value) }
     var parsed by remember { mutableStateOf(ParsedQuery.EMPTY) }
     var results by remember { mutableStateOf<List<Entry>>(emptyList()) }
     var pathOf by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -102,14 +108,17 @@ fun SearchScreen() {
     val filters by remember { c.db.filters().observe() }.collectAsState(initial = emptyList())
     val fr = remember { FocusRequester() }
     val granted = sources.filter { it.accessState == AccessState.GRANTED }
+    val byId = remember(sources) { sources.associateBy { it.id } }
+    val resultsState = rememberLazyListState()
 
     LaunchedEffect(Unit) {
-        if (initial.isNullOrEmpty()) runCatching { fr.requestFocus() }
+        if (text.isEmpty() && category == null) runCatching { fr.requestFocus() }
         c.ui.searchText.value = null
-        // Index anything not scanned yet; the coverage line below says how complete it is.
-        granted.forEach { s -> if (c.db.index().countForSource(s.id) == 0) c.indexer.scan(s.id) }
+        c.ui.searchCategory.value = null
     }
-    LaunchedEffect(text) { parsed = QueryParser.parse(text) }
+    // Look for files that arrived since the last scan (a new photo or download). Does nothing within ten minutes of one.
+    LaunchedEffect(granted.map { it.id }) { granted.forEach { c.indexer.scan(it.id) } }
+    LaunchedEffect(text, category) { parsed = category?.let { SearchEngine.categoryQuery(it) } ?: QueryParser.parse(text) }
     // While a scan runs the count changes every few thousand files; search again only every 20,000, and once at the end.
     val indexing = idx.values.any { it.running }
     val indexKey = if (indexing) indexCount / 20_000 else indexCount
@@ -118,30 +127,47 @@ fun SearchScreen() {
         delay(200)
         busy = true
         val ids = granted.map { it.id }.filter { scope0 == null || it == scope0 }
-        val found = withContext(Dispatchers.Default) {
-            if (ids.isEmpty()) return@withContext emptyList<Pair<Entry, String>>()
-            val term = parsed.chips.filterIsInstance<Chip.Name>().maxByOrNull { it.term.length }?.term
-                ?: parsed.chips.filterIsInstance<Chip.Literal>().firstOrNull()?.phrase?.let { ArabicNormalizer.normalize(it) }
-            val rows = if (term != null) c.db.index().byTerm(likeEscape(term), ids, 20_000) else c.db.index().files(ids, null, 50_000)
-            val byKey = rows.associateBy { it.refKey }
-            val cands = rows.asSequence().map { SearchCandidate(it.refKey, it.originalName, it.searchKey, it.path, it.mime, it.size, it.modified, it.isDir) }
-            SearchEngine.search(cands, parsed, Instant.now(), ZoneId.systemDefault(), limit = 500).mapNotNull { r -> byKey[r.key]?.let { row -> row.toEntry()?.let { it to row.path } } }
+        val found = SearchCollector(parsed, Instant.now(), ZoneId.systemDefault())
+        val rowOf = HashMap<String, IndexedEntryEntity>() // only what matched, never the whole phone
+        suspend fun show() {
+            val (list, paths) = withContext(Dispatchers.Default) {
+                val rows = found.results().mapNotNull { rowOf[it.key] }
+                rows.mapNotNull { it.toEntry() } to rows.associate { it.refKey to it.path.substringBeforeLast('/', "").ifEmpty { "/" } }
+            }
+            results = list; pathOf = paths
         }
-        results = found.map { it.first }
-        pathOf = found.associate { (e, p) -> e.ref.key() to (p.substringBeforeLast('/', "").ifEmpty { "/" }) }
-        busy = false
+        try {
+            if (ids.isNotEmpty()) {
+                val term = SearchEngine.prefilter(parsed)?.let { likeEscape(it) }
+                var after = ""
+                var shown = false
+                while (true) {
+                    val page = c.db.index().page(term, ids, after, SEARCH_PAGE)
+                    val hit = withContext(Dispatchers.Default) {
+                        page.count { r ->
+                            found.add(SearchCandidate(r.refKey, r.originalName, r.searchKey, r.path, r.mime, r.size, r.modified, r.isDir))
+                                .also { if (it) rowOf[r.refKey] = r }
+                        }
+                    }
+                    if (page.size < SEARCH_PAGE) break
+                    after = page.last().refKey
+                    if (!shown && hit > 0) { shown = true; show() } // something to look at while the rest is read
+                }
+            }
+            show()
+        } finally { busy = false }
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton({ nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
             OutlinedTextField(
-                text, { text = it }, Modifier.weight(1f).focusRequester(fr), singleLine = true,
+                text, { text = it; category = null }, Modifier.weight(1f).focusRequester(fr), singleLine = true,
                 placeholder = { Text(stringResource(R.string.search_hint)) },
                 leadingIcon = { Icon(Icons.Filled.Search, null) },
                 trailingIcon = { if (text.isNotEmpty()) IconButton({ text = "" }) { Icon(Icons.Filled.Close, stringResource(R.string.clear)) } },
             )
-            if (!parsed.isEmpty) IconButton({
+            if (text.isNotBlank() && !parsed.isEmpty) IconButton({
                 scope.launch {
                     val now = System.currentTimeMillis()
                     c.db.filters().insert(SavedFilterEntity(name = text.trim(), query = text.trim(), schemaVersion = ParsedQuery.SCHEMA_VERSION, pinned = false, createdAt = now, lastUsed = now))
@@ -151,7 +177,7 @@ fun SearchScreen() {
         }
         if (parsed.chips.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             parsed.chips.forEach { chip ->
-                InputChip(true, { parsed = parsed.without(chip) }, { Text(chipLabel(chip)) }, trailingIcon = { Icon(Icons.Filled.Close, stringResource(R.string.remove)) })
+                InputChip(true, { if (category != null) category = null else parsed = parsed.without(chip) }, { Text(chipLabel(chip)) }, trailingIcon = { Icon(Icons.Filled.Close, stringResource(R.string.remove)) })
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -181,10 +207,13 @@ fun SearchScreen() {
                 item { Text(stringResource(R.string.search_examples), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             results.isEmpty() && !busy -> EmptyState(Icons.Filled.Search, stringResource(R.string.search_none), if (granted.isEmpty()) stringResource(R.string.search_no_places) else null)
-            else -> LazyColumn(Modifier.fillMaxSize()) {
+            else -> LazyColumn(Modifier.fillMaxSize(), state = resultsState) {
+                item(key = "count") {
+                    Text(pluralStringResource(R.plurals.search_results_n, results.size, Fmt.number(ctx, results.size)), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 items(results, key = { it.ref.key() }) { e ->
                     FileRow(
-                        e, null, selected = false, compact = false,
+                        e, c.actions.imageModelSync(byId[e.ref.sourceId], e), selected = false, compact = false,
                         subtitle = pathOf[e.ref.key()] ?: Fmt.size(ctx, e.size),
                         onClick = { c.openEntry(nav, e) { c.openInBrowser(nav, it.ref, fromSearch = true) } },
                         onLongClick = {},

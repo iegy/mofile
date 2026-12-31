@@ -46,6 +46,7 @@ import net.iegy.mofile.ui.components.ConfirmDialog
 import net.iegy.mofile.ui.components.EmptyState
 import net.iegy.mofile.ui.components.MoTopBar
 import net.iegy.mofile.ui.errorText
+import net.iegy.mofile.ui.foldersChanged
 
 /** S10: MoFile's own recoverable trash. Restore goes back to the original folder, or asks where if that is gone. */
 @Composable
@@ -61,6 +62,12 @@ fun TrashScreen() {
 
     LaunchedEffect(Unit) { runCatching { c.trash.reconcile() } }
 
+    /** Says what really happened: how many went, and how many didn't. */
+    fun report(done: Int, asked: Int) {
+        c.ui.message.value = if (done == asked) ctx.resources.getQuantityString(R.plurals.deleted_n, done, done)
+        else ctx.getString(R.string.delete_partial, done, asked - done)
+    }
+
     fun restore(r: TrashRecordEntity) = scope.launch {
         busy = true
         val res = c.trash.restore(r.id)
@@ -68,7 +75,7 @@ fun TrashScreen() {
         when (res.outcome) {
             RestoreOutcome.RESTORED -> {
                 c.ui.message.value = ctx.getString(R.string.restored_as, res.finalName ?: r.originalName)
-                net.iegy.mofile.core.model.NodeRef.fromKey(r.originalParentKey)?.let { runCatching { c.indexer.refreshFolder(it) } }
+                net.iegy.mofile.core.model.NodeRef.fromKey(r.originalParentKey)?.let { c.foldersChanged(listOf(it)) }
             }
             RestoreOutcome.NEEDS_DESTINATION, RestoreOutcome.DESTINATION_OTHER_SOURCE -> {
                 c.ui.message.value = ctx.getString(R.string.trash_pick_folder)
@@ -125,7 +132,7 @@ fun TrashScreen() {
             stringResource(R.string.delete_permanently), danger = true, onDismiss = { confirmDelete = null },
         ) {
             confirmDelete = null
-            scope.launch { busy = true; c.trash.deleteForever(listOf(r.id)); busy = false; c.ui.message.value = ctx.resources.getQuantityString(R.plurals.deleted_n, 1, 1) }
+            scope.launch { busy = true; val d = c.trash.deleteForever(listOf(r.id)); busy = false; report(d, 1) }
         }
     }
     if (confirmEmpty) {
@@ -135,7 +142,7 @@ fun TrashScreen() {
             stringResource(R.string.delete_permanently), danger = true, onDismiss = { confirmEmpty = false },
         ) {
             confirmEmpty = false
-            scope.launch { busy = true; val d = c.trash.deleteForever(records.map { it.id }); busy = false; c.ui.message.value = ctx.resources.getQuantityString(R.plurals.deleted_n, d, d) }
+            scope.launch { busy = true; val d = c.trash.deleteForever(records.map { it.id }); busy = false; report(d, n) }
         }
     }
 }

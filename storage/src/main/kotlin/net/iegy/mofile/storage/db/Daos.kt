@@ -217,6 +217,10 @@ interface IndexDao {
     @Query("DELETE FROM index_entries WHERE refKey = :refKey")
     suspend fun deleteOne(refKey: String)
 
+    /** Everything inside the folder [path]. '0' is the character right after '/', so this is an exact prefix match. */
+    @Query("DELETE FROM index_entries WHERE sourceId = :sourceId AND path >= :path || '/' AND path < :path || '0'")
+    suspend fun deleteUnder(sourceId: String, path: String)
+
     @Query("SELECT refKey FROM index_entries WHERE parentKey = :parentKey")
     suspend fun childKeys(parentKey: String): List<String>
 
@@ -229,21 +233,18 @@ interface IndexDao {
     @Query("SELECT COUNT(*) FROM index_entries WHERE sourceId = :sourceId")
     suspend fun countForSource(sourceId: String): Int
 
-    /** Term prefilter with a bound parameter (never concatenated SQL). */
-    @Query("SELECT * FROM index_entries WHERE searchKey LIKE '%' || :term || '%' ESCAPE '\\' AND sourceId IN (:sources) LIMIT :limit")
-    suspend fun byTerm(term: String, sources: List<String>, limit: Int): List<IndexedEntryEntity>
-
-    @Query("SELECT * FROM index_entries WHERE isDir = 0 AND sourceId IN (:sources) AND (:minModified IS NULL OR modified >= :minModified) ORDER BY modified DESC LIMIT :limit")
-    suspend fun files(sources: List<String>, minModified: Long?, limit: Int): List<IndexedEntryEntity>
+    /**
+     * One page of a search, continuing after the last key seen (no OFFSET, so late pages are as quick as the first).
+     * [term] narrows by name with a bound parameter (never concatenated SQL).
+     */
+    @Query("SELECT * FROM index_entries WHERE refKey > :after AND sourceId IN (:sources) AND (:term IS NULL OR searchKey LIKE '%' || :term || '%' ESCAPE '\\') ORDER BY refKey LIMIT :limit")
+    suspend fun page(term: String?, sources: List<String>, after: String, limit: Int): List<IndexedEntryEntity>
 
     @Query("SELECT * FROM index_entries WHERE isDir = 0 AND sourceId IN (:sources) ORDER BY modified DESC LIMIT :limit")
     fun observeRecent(sources: List<String>, limit: Int): Flow<List<IndexedEntryEntity>>
 
     @Query("SELECT * FROM index_entries WHERE sourceId = :sourceId")
     suspend fun allOfSource(sourceId: String): List<IndexedEntryEntity>
-
-    @Query("SELECT * FROM index_entries WHERE isDir = 0 AND sourceId = :sourceId")
-    suspend fun filesOfSource(sourceId: String): List<IndexedEntryEntity>
 
     /** Name, MIME and size of every indexed file, read row by row (no list of a whole device in memory). Call off the main thread. */
     @Query("SELECT name, mime, size FROM index_entries WHERE isDir = 0 AND sourceId IN (:sources)")

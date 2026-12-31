@@ -8,8 +8,10 @@ import net.iegy.mofile.R
 import net.iegy.mofile.core.backend.ErrorCode
 import net.iegy.mofile.core.backend.StorageResult
 import net.iegy.mofile.core.model.Entry
+import net.iegy.mofile.core.model.NodeRef
 import net.iegy.mofile.core.naming.FileNames
 import net.iegy.mofile.db.PinHelper
+import net.iegy.mofile.storage.engine.RestoreOutcome
 import net.iegy.mofile.storage.engine.TrashOutcome
 
 /** Plain-language text for a name validation key returned by FileActions.nameProblem. */
@@ -86,6 +88,14 @@ suspend fun AppContainer.addToBasket(ctx: Context, entries: List<Entry>) {
     }
 }
 
+/** After a change made here: update the index and every open pane that shows one of these folders. */
+suspend fun AppContainer.foldersChanged(folders: Collection<NodeRef>) {
+    val all = folders.distinct()
+    if (all.isEmpty()) return
+    ui.folderChanged(*all.toTypedArray()) // first the screen, then the slower index
+    all.forEach { runCatching { indexer.refreshFolder(it) } }
+}
+
 /**
  * Moves recoverable items to the app trash and offers Undo. Items that can't be recovered are returned so the
  * caller can ask separately for permanent deletion (never silently).
@@ -97,15 +107,15 @@ suspend fun AppContainer.trashEntries(ctx: Context, entries: List<Entry>): List<
     val trashed = results.filter { it.outcome == TrashOutcome.TRASHED }
     val fallback = results.filter { it.outcome == TrashOutcome.NOT_RECOVERABLE }.map { it.ref.key() }.toSet()
     val failed = results.count { it.outcome == TrashOutcome.FAILED }
-    entries.mapNotNull { it.parent }.distinct().forEach { indexer.refreshFolder(it) }
+    foldersChanged(entries.mapNotNull { it.parent })
     if (trashed.isNotEmpty()) {
         ui.undo.value = UndoRequest(
             ctx.resources.getQuantityString(R.plurals.trashed_n, trashed.size, trashed.size) + if (failed > 0) " · " + ctx.getString(R.string.some_failed, failed) else "",
             ctx.getString(R.string.undo),
         ) {
-            trashed.mapNotNull { it.recordId }.forEach { trash.restore(it) }
-            entries.mapNotNull { it.parent }.distinct().forEach { indexer.refreshFolder(it) }
-            ui.message.value = ctx.getString(R.string.restored)
+            val back = trashed.mapNotNull { it.recordId }.count { trash.restore(it).outcome == RestoreOutcome.RESTORED }
+            foldersChanged(entries.mapNotNull { it.parent })
+            ui.message.value = if (back == trashed.size) ctx.getString(R.string.restored) else ctx.getString(R.string.trash_restore_failed, trashed.size - back)
         }
     } else if (failed > 0) ui.message.value = ctx.getString(R.string.trash_failed, failed)
     return entries.filter { it.ref.key() in notKeys || it.ref.key() in fallback }
@@ -114,7 +124,7 @@ suspend fun AppContainer.trashEntries(ctx: Context, entries: List<Entry>): List<
 suspend fun AppContainer.deletePermanently(ctx: Context, entries: List<Entry>) {
     val r = trash.deleteNow(entries.map { it.ref })
     val failed = r.count { it.second != null }
-    entries.mapNotNull { it.parent }.distinct().forEach { indexer.refreshFolder(it) }
+    foldersChanged(entries.mapNotNull { it.parent })
     ui.message.value = if (failed == 0) ctx.resources.getQuantityString(R.plurals.deleted_n, r.size, r.size)
     else ctx.getString(R.string.delete_partial, r.size - failed, failed)
 }
@@ -126,7 +136,7 @@ suspend fun AppContainer.pinFolder(ctx: Context, e: Entry) {
 
 suspend fun AppContainer.renameOne(ctx: Context, e: Entry, name: String): Boolean =
     when (val r = actions.rename(e.ref, name)) {
-        is StorageResult.Ok -> { e.parent?.let { indexer.refreshFolder(it) }; true }
+        is StorageResult.Ok -> { foldersChanged(listOfNotNull(e.parent)); true }
         is StorageResult.Failure -> { ui.message.value = errorText(ctx, r.code); false }
         is StorageResult.Unsupported -> { ui.message.value = ctx.getString(R.string.err_unsupported); false }
     }

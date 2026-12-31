@@ -3,9 +3,7 @@ package net.iegy.mofile.ops
 import android.app.Application
 import android.content.Intent
 import androidx.core.content.ContextCompat
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import net.iegy.mofile.AppContainer
@@ -13,6 +11,7 @@ import net.iegy.mofile.core.model.NodeRef
 import net.iegy.mofile.core.ops.BatchOutcome
 import net.iegy.mofile.core.ops.ItemState
 import net.iegy.mofile.storage.engine.RunResult
+import net.iegy.mofile.ui.foldersChanged
 
 /**
  * Serial queue of user-started operations. Execution happens in [FileOpsService] (dataSync foreground
@@ -22,8 +21,6 @@ class OpsController(private val app: Application, private val c: AppContainer) {
     private val queue = ArrayDeque<String>()
     private val _queued = MutableStateFlow<List<String>>(emptyList())
     val queued: StateFlow<List<String>> = _queued
-    private val _results = MutableSharedFlow<RunResult>(extraBufferCapacity = 8)
-    val results: SharedFlow<RunResult> = _results
     @Volatile var running: String? = null
         private set
 
@@ -76,10 +73,16 @@ class OpsController(private val app: Application, private val c: AppContainer) {
         }
     }
 
+    private suspend fun parentKey(key: String): String? {
+        val ref = NodeRef.fromKey(key) ?: return null
+        return c.sources.backend(ref.sourceId)?.ancestors(ref)?.getOrNull(1)?.key()
+    }
+
     internal suspend fun onResult(r: RunResult) {
         c.basket.retarget(r.moved)
-        val op = c.db.operations().get(r.opId)
-        op?.destKey?.let { NodeRef.fromKey(it) }?.let { runCatching { c.indexer.refreshFolder(it) } }
-        _results.tryEmit(r)
+        val op = c.db.operations().get(r.opId) ?: return
+        // The index still knows where a moved item was, even for providers that can't say so once it's gone.
+        val from = r.moved.mapNotNull { c.db.index().one(it.oldKey)?.parentKey ?: parentKey(it.oldKey) }
+        c.foldersChanged((from + listOfNotNull(op.destKey)).distinct().mapNotNull { NodeRef.fromKey(it) })
     }
 }

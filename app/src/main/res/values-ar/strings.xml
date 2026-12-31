@@ -591,4 +591,16 @@
         <item quantity="many">سيُنقل %1$d ملفًا (%2$s) إلى سلة المحذوفات، ويمكن استعادتها منها.</item>
         <item quantity="other">سيُنقل %1$d ملف (%2$s) إلى سلة المحذوفات، ويمكن استعادتها منها.</item>
     </plurals>
+    <string name="trash_restore_failed">تعذرت استعادة %d عنصر. ما زالت في السلة.</string>
+    <string name="apk_install">تثبيت</string>
+    <string name="apk_note">تطبيق أندرويد. ثبّته فقط إذا كنت تثق في مصدره.</string>
+    <string name="apk_full_only">هذه النسخة تعمل على المجلدات المختارة فقط ولا تثبّت التطبيقات. استخدم النسخة الكاملة.</string>
+    <plurals name="search_results_n">
+        <item quantity="zero">لا نتائج</item>
+        <item quantity="one">نتيجة واحدة</item>
+        <item quantity="two">نتيجتان</item>
+        <item quantity="few">%s نتائج</item>
+        <item quantity="many">%s نتيجة</item>
+        <item quantity="other">%s نتيجة</item>
+    </plurals>
 </resources>

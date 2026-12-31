@@ -115,10 +115,14 @@ fun ViewerScreen() {
         }
     }
 
+    val isApk = cat == Category.APK
     fun openWith() = scope.launch {
+        // Android lets an app start an install only when it declares that permission, and only the full edition does.
+        if (isApk && !c.access.fullFlavor) { c.ui.message.value = ctx.getString(R.string.apk_full_only); return@launch }
         val uri = c.actions.contentUri(e)
         if (uri == null) { c.ui.message.value = ctx.getString(R.string.err_unavailable); return@launch }
-        val i = Intent.createChooser(c.actions.openIntent(e, uri), ctx.getString(R.string.open_with))
+        val view = c.actions.openIntent(e, uri)
+        val i = if (isApk) view else Intent.createChooser(view, ctx.getString(R.string.open_with))
         runCatching { ctx.startActivity(i) }.onFailure { c.ui.message.value = ctx.getString(R.string.err_no_app) }
     }
 
@@ -146,8 +150,8 @@ fun ViewerScreen() {
                 }
                 else -> Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(categoryIcon(cat), null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text(stringResource(if (textFailed) R.string.viewer_cant_read else R.string.viewer_no_preview), style = MaterialTheme.typography.bodyMedium)
-                    Button({ openWith() }) { Text(stringResource(R.string.open_with)) }
+                    Text(stringResource(if (textFailed) R.string.viewer_cant_read else if (isApk) R.string.apk_note else R.string.viewer_no_preview), style = MaterialTheme.typography.bodyMedium)
+                    Button({ openWith() }) { Text(stringResource(if (isApk) R.string.apk_install else R.string.open_with)) }
                 }
             }
             InfoCard {

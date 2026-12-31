@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import net.iegy.mofile.core.backend.StorageBackend
 import net.iegy.mofile.core.backend.StorageResult
 import net.iegy.mofile.core.model.AccessState
 import net.iegy.mofile.core.model.Entry
@@ -73,47 +74,50 @@ class Indexer(
 
     private fun publish(id: String, s: IndexState) { _state.value = _state.value + (id to s) }
 
-    private suspend fun runScan(sourceId: String) {
-        val s = sources.get(sourceId) ?: return
-        if (sources.checkAccess(s) != AccessState.GRANTED) return
-        val b = sources.backend(s)
-        val gen = System.currentTimeMillis()
+    private class Walk(val scanned: Int, val rootListed: Boolean, val truncated: Boolean)
+
+    /** Stores everything under [start], whose own path is [prefix]. A folder Android keeps closed is skipped. */
+    private suspend fun walk(b: StorageBackend, start: NodeRef, prefix: String, gen: Long, onProgress: (Int) -> Unit = {}): Walk {
         val queue = ArrayDeque<Pair<NodeRef, String>>()
-        queue.add(s.rootRef to "")
+        queue.add(start to prefix)
         var scanned = 0
-        // A folder Android keeps closed (Android/data on recent versions) must not stop old rows from being cleaned,
-        // or deleted files would stay in Home, search and large files forever, and the scan would never count as complete.
-        // Only an unreadable root or a cut-short walk keeps old rows and marks the index incomplete.
         var truncated = false
         var rootListed = false
         val batch = ArrayList<IndexedEntryEntity>(BATCH)
-        publish(sourceId, IndexState(true, 0, _state.value[sourceId]?.finishedAt, false))
         while (queue.isNotEmpty() && coroutineContext.isActive) {
-            val (dir, prefix) = queue.removeFirst()
-            val children = (b.list(dir) as? StorageResult.Ok)?.value
-            if (children == null) continue
-            if (dir == s.rootRef) rootListed = true
+            val (dir, parent) = queue.removeFirst()
+            val children = (b.list(dir) as? StorageResult.Ok)?.value ?: continue
+            if (dir == start) rootListed = true
             for (c in children) {
                 if (c.isDirectory && c.name == TrashManager.TRASH_DIR) continue
-                val path = if (prefix.isEmpty()) c.name else "$prefix/${c.name}"
+                val path = if (parent.isEmpty()) c.name else "$parent/${c.name}"
                 batch += row(c, path, gen)
                 scanned++
                 if (c.isDirectory) queue.add(c.ref to path)
                 // Fewer, bigger writes: every write makes the open screens that watch the index query it again.
-                if (batch.size >= BATCH) {
-                    db.index().upsert(batch.toList()); batch.clear()
-                    publish(sourceId, IndexState(true, scanned, _state.value[sourceId]?.finishedAt, false))
-                }
+                if (batch.size >= BATCH) { db.index().upsert(batch.toList()); batch.clear(); onProgress(scanned) }
                 if (scanned >= maxEntries) { truncated = true; queue.clear(); break }
             }
         }
         if (batch.isNotEmpty()) db.index().upsert(batch)
-        val finished = coroutineContext.isActive
-        if (finished && rootListed && !truncated) db.index().deleteStale(sourceId, gen)
-        publish(sourceId, IndexState(false, scanned, if (finished) System.currentTimeMillis() else _state.value[sourceId]?.finishedAt, finished && rootListed && !truncated))
+        return Walk(scanned, rootListed, truncated)
     }
 
-    /** Incremental refresh of one folder's direct children after a change made in MoFile. */
+    private suspend fun runScan(sourceId: String) {
+        val s = sources.get(sourceId) ?: return
+        if (sources.checkAccess(s) != AccessState.GRANTED) return
+        val gen = System.currentTimeMillis()
+        publish(sourceId, IndexState(true, 0, _state.value[sourceId]?.finishedAt, false))
+        val w = walk(sources.backend(s), s.rootRef, "", gen) { n -> publish(sourceId, IndexState(true, n, _state.value[sourceId]?.finishedAt, false)) }
+        val finished = coroutineContext.isActive
+        // Only an unreadable root or a cut-short walk keeps old rows and marks the index incomplete. A closed folder inside
+        // (Android/data on recent versions) must not: deleted files would then stay in Home, search and large files forever.
+        val complete = finished && w.rootListed && !w.truncated
+        if (complete) db.index().deleteStale(sourceId, gen)
+        publish(sourceId, IndexState(false, w.scanned, if (finished) System.currentTimeMillis() else _state.value[sourceId]?.finishedAt, complete))
+    }
+
+    /** Brings one folder up to date after a change made in MoFile, with everything inside folders that came or went. */
     suspend fun refreshFolder(dir: NodeRef) = withContext(Dispatchers.IO) {
         val s = sources.get(dir.sourceId) ?: return@withContext
         if (s.accessState != AccessState.GRANTED) return@withContext
@@ -123,9 +127,16 @@ class Indexer(
         val gen = System.currentTimeMillis()
         val rows = children.filter { !(it.isDirectory && it.name == TrashManager.TRASH_DIR) }
             .map { row(it, if (parentPath.isEmpty()) it.name else "$parentPath/${it.name}", gen) }
+        val before = db.index().childKeys(dir.key()).toSet()
         db.index().upsert(rows)
-        val present = rows.map { it.refKey }.toSet()
-        db.index().childKeys(dir.key()).filter { it !in present }.forEach { db.index().deleteOne(it) }
+        for (gone in before - rows.map { it.refKey }.toSet()) {
+            db.index().one(gone)?.takeIf { it.isDir }?.let { db.index().deleteUnder(s.id, it.path) }
+            db.index().deleteOne(gone)
+        }
+        val came = rows.filter { it.isDir && it.refKey !in before }
+        if (came.isNotEmpty()) scope.launch(scanDispatcher) {
+            for (r in came) NodeRef.fromKey(r.refKey)?.let { walk(b, it, r.path, gen) }
+        }
     }
 
     private companion object { const val BATCH = 3000 }

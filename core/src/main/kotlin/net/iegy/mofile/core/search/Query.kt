@@ -23,9 +23,15 @@ data class ParsedQuery(
     val chips: List<Chip>,
     /** true if the text contained a destructive verb (e.g. "احذف"); it is ignored, never turned into an action. */
     val ignoredDestructiveVerb: Boolean = false,
+    /**
+     * Every word as typed. A file whose name holds all of them always matches, so a word the parser reads as a
+     * filter ("camera", "صور") can never hide a file that is simply called that.
+     */
+    val words: List<String> = emptyList(),
 ) {
-    val isEmpty: Boolean get() = chips.isEmpty()
-    fun without(chip: Chip): ParsedQuery = copy(chips = chips - chip)
+    val isEmpty: Boolean get() = chips.isEmpty() && words.isEmpty()
+    /** Editing the chips means the person wants exactly the chips that are left. */
+    fun without(chip: Chip): ParsedQuery = copy(chips = chips - chip, words = emptyList())
 
     companion object {
         const val SCHEMA_VERSION = 1

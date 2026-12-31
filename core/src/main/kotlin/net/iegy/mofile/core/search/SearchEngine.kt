@@ -24,6 +24,19 @@ enum class MatchRank { EXACT, PREFIX, CONTAINS }
 
 data class TimeRange(val fromInclusive: Long?, val toExclusive: Long?)
 
+/** Collects matches page by page, so a search over a whole phone keeps only what matched and has no result limit. */
+class SearchCollector(private val q: ParsedQuery, private val now: Instant, private val zone: ZoneId) {
+    private val buckets = Array(3) { ArrayList<SearchCandidate>() }
+
+    fun add(c: SearchCandidate): Boolean {
+        val r = SearchEngine.matches(c, q, now, zone) ?: return false
+        return buckets[r.ordinal].add(c)
+    }
+
+    fun results(): List<SearchCandidate> =
+        buckets.flatMap { b -> b.sortedByDescending { it.modified ?: Long.MIN_VALUE } }
+}
+
 object SearchEngine {
 
     /** Rank of a name match: exact, then prefix (of name or a word), then any substring. Null = no match. */
@@ -61,6 +74,14 @@ object SearchEngine {
      * so a saved filter opened on another day is re-evaluated.
      */
     fun matches(c: SearchCandidate, q: ParsedQuery, now: Instant, zone: ZoneId): MatchRank? {
+        val byName = if (q.words.isEmpty()) null else rank(c.searchKey, q.words)
+        val byChips = if (q.chips.isEmpty()) null else matchChips(c, q, now, zone)
+        return listOfNotNull(byName, byChips).minByOrNull { it.ordinal }
+    }
+
+    private fun matchChips(c: SearchCandidate, q: ParsedQuery, now: Instant, zone: ZoneId): MatchRank? {
+        // "Today" or "WhatsApp" asks for files; a folder comes up only when its name was asked for.
+        if (c.isDirectory && q.chips.none { it is Chip.Name || it is Chip.Literal }) return null
         val terms = q.chips.filterIsInstance<Chip.Name>().map { it.term }
         val rank = rank(c.searchKey, terms) ?: return null
         val category = FileNames.category(c.name, c.mime, c.isDirectory)
@@ -94,16 +115,14 @@ object SearchEngine {
     }
 
     /** Sorted results: exact, prefix, contains; then newest. Stable. */
-    fun search(candidates: Sequence<SearchCandidate>, q: ParsedQuery, now: Instant, zone: ZoneId, limit: Int = 500): List<SearchCandidate> {
-        if (q.isEmpty) return emptyList()
-        val buckets = Array(3) { ArrayList<SearchCandidate>() }
-        for (c in candidates) {
-            val r = matches(c, q, now, zone) ?: continue
-            buckets[r.ordinal].add(c)
-        }
-        val cmp = compareByDescending<SearchCandidate> { it.modified ?: Long.MIN_VALUE }
-        return buckets.flatMap { it.sortedWith(cmp) }.take(limit)
-    }
+    fun search(candidates: Sequence<SearchCandidate>, q: ParsedQuery, now: Instant, zone: ZoneId): List<SearchCandidate> =
+        SearchCollector(q, now, zone).apply { candidates.forEach { add(it) } }.results()
+
+    /** What the index can be narrowed to before matching: a piece of text every match must hold, or null for all rows. */
+    fun prefilter(q: ParsedQuery): String? =
+        q.chips.filterIsInstance<Chip.Name>().maxByOrNull { it.term.length }?.term
+            ?: q.chips.filterIsInstance<Chip.Literal>().firstOrNull()?.let { ArabicNormalizer.normalize(it.phrase) }
+            ?: if (q.chips.isEmpty()) q.words.maxByOrNull { it.length } else null
 
     /** Category set used by home shortcuts. */
     fun categoryQuery(category: Category): ParsedQuery = ParsedQuery("", listOf(Chip.Type(category)))

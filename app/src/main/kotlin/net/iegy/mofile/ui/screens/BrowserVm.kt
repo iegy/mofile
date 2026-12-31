@@ -3,12 +3,17 @@ package net.iegy.mofile.ui.screens
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import net.iegy.mofile.MoFileApp
 import net.iegy.mofile.core.backend.ErrorCode
 import net.iegy.mofile.core.backend.StorageResult
@@ -26,6 +31,8 @@ data class BrowserState(
     val location: NodeRef? = null,
     val source: Source? = null,
     val entries: List<Entry> = emptyList(),
+    /** [entries] as shown: hidden files left out and sorted. Worked out off the main thread. */
+    val shown: List<Entry> = emptyList(),
     val loading: Boolean = false,
     val error: ErrorCode? = null,
     val crumbs: List<Pair<NodeRef, String>> = emptyList(),
@@ -48,6 +55,18 @@ class BrowserVm(app: Application) : AndroidViewModel(app) {
     /** This pane's own browsing history (independent of the other pane). Capped so it cannot grow without end. */
     private val history = PaneHistory<Visit>(MAX_HISTORY) { a, b -> a.ref == b.ref }
 
+    init {
+        viewModelScope.launch {
+            c.settings.prefs.map { listOf(it.sortBy, it.descending, it.foldersFirst, it.showHidden) }.distinctUntilChanged().drop(1).collect {
+                while (true) {
+                    val from = _state.value.entries
+                    val list = arrange(from, c.settings.current)
+                    if (_state.value.entries === from) { _state.update { it.copy(shown = list) }; break }
+                }
+            }
+        }
+    }
+
     fun savedScroll(ref: NodeRef?): Pair<Int, Int> = scroll[ref?.key() ?: "places"] ?: (0 to 0)
     fun saveScroll(ref: NodeRef?, index: Int, offset: Int) { scroll[ref?.key() ?: "places"] = index to offset }
 
@@ -63,6 +82,7 @@ class BrowserVm(app: Application) : AndroidViewModel(app) {
             it.copy(
                 location = ref, selection = emptySet(), anchor = null, error = null,
                 entries = if (it.location == ref) it.entries else emptyList(),
+                shown = if (it.location == ref) it.shown else emptyList(),
                 switchTarget = history.previous,
             )
         }
@@ -91,12 +111,15 @@ class BrowserVm(app: Application) : AndroidViewModel(app) {
             val src = c.actions.source(ref)
             val crumbs = c.actions.breadcrumb(ref)
             when (val r = c.actions.list(ref)) {
-                is StorageResult.Ok -> _state.update { s ->
-                    val keys = r.value.map { it.ref.key() }.toSet()
-                    s.copy(source = src, crumbs = crumbs, entries = r.value, loading = false, error = null, selection = s.selection.filter { it in keys }.toSet())
+                is StorageResult.Ok -> {
+                    val list = arrange(r.value, c.settings.current)
+                    _state.update { s ->
+                        val keys = if (s.selection.isEmpty()) emptySet() else r.value.map { it.ref.key() }.toSet()
+                        s.copy(source = src, crumbs = crumbs, entries = r.value, shown = list, loading = false, error = null, selection = s.selection.filter { it in keys }.toSet())
+                    }
                 }
-                is StorageResult.Failure -> _state.update { it.copy(source = src, crumbs = crumbs, entries = emptyList(), loading = false, error = r.code) }
-                is StorageResult.Unsupported -> _state.update { it.copy(source = src, crumbs = crumbs, entries = emptyList(), loading = false, error = ErrorCode.UNAVAILABLE) }
+                is StorageResult.Failure -> _state.update { it.copy(source = src, crumbs = crumbs, entries = emptyList(), shown = emptyList(), loading = false, error = r.code) }
+                is StorageResult.Unsupported -> _state.update { it.copy(source = src, crumbs = crumbs, entries = emptyList(), shown = emptyList(), loading = false, error = ErrorCode.UNAVAILABLE) }
             }
         }
     }
@@ -113,10 +136,9 @@ class BrowserVm(app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    fun visible(p: Prefs): List<Entry> = sortEntries(
-        _state.value.entries.filter { e -> !(e.isDirectory && e.name == TrashManager.TRASH_DIR) && (p.showHidden || !e.hidden) },
-        p,
-    )
+    private suspend fun arrange(list: List<Entry>, p: Prefs): List<Entry> = withContext(Dispatchers.Default) {
+        sortEntries(list.filter { e -> !(e.isDirectory && e.name == TrashManager.TRASH_DIR) && (p.showHidden || !e.hidden) }, p)
+    }
 
     fun toggle(e: Entry) = _state.update { s ->
         val k = e.ref.key()
@@ -133,7 +155,7 @@ class BrowserVm(app: Application) : AndroidViewModel(app) {
     fun selectAll(ordered: List<Entry>) = _state.update { it.copy(selection = ordered.map { e -> e.ref.key() }.toSet()) }
     fun invert(ordered: List<Entry>) = _state.update { s -> s.copy(selection = ordered.map { it.ref.key() }.filter { it !in s.selection }.toSet()) }
     fun clearSelection() = _state.update { it.copy(selection = emptySet(), anchor = null) }
-    fun selected(p: Prefs): List<Entry> = visible(p).filter { it.ref.key() in _state.value.selection }
+    fun selected(): List<Entry> = _state.value.let { s -> s.shown.filter { it.ref.key() in s.selection } }
 
     companion object {
         const val MAX_HISTORY = 50

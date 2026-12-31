@@ -139,17 +139,6 @@ suspend fun capacityOf(c: AppContainer, s: Source): Capacity = withContext(Dispa
 
 private val HOME_CATEGORIES = listOf(Category.IMAGE, Category.VIDEO, Category.AUDIO, Category.DOCUMENT, Category.ARCHIVE, Category.APK)
 
-/** Search words the query parser already understands for each kind. */
-private fun searchWord(c: Category) = when (c) {
-    Category.IMAGE -> "images"
-    Category.VIDEO -> "videos"
-    Category.AUDIO -> "audio"
-    Category.DOCUMENT -> "documents"
-    Category.ARCHIVE -> "archives"
-    Category.APK -> "apk"
-    else -> ""
-}
-
 @OptIn(ExperimentalMaterial3Api::class, FlowPreview::class)
 @Composable
 fun HomeScreen() {
@@ -223,7 +212,7 @@ fun HomeScreen() {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 row.forEach { cat ->
                                     CategoryTile(cat, stats?.get(cat), Modifier.weight(1f)) {
-                                        c.ui.searchText.value = searchWord(cat); nav.navigate(Routes.SEARCH)
+                                        c.ui.searchCategory.value = cat; nav.navigate(Routes.SEARCH)
                                     }
                                 }
                             }

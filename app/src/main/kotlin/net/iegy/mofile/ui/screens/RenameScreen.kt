@@ -45,6 +45,7 @@ import net.iegy.mofile.core.rename.RenamePattern
 import net.iegy.mofile.core.rename.RenamePlan
 import net.iegy.mofile.core.rename.RenameStatus
 import net.iegy.mofile.ui.LocalC
+import net.iegy.mofile.ui.foldersChanged
 import net.iegy.mofile.ui.LocalNav
 import net.iegy.mofile.ui.components.EmptyState
 import net.iegy.mofile.ui.components.MoTopBar
@@ -103,7 +104,7 @@ fun RenameScreen() {
                     running = true
                     scope.launch {
                         val r = c.renameTools.execute(p)
-                        entries.mapNotNull { it.parent }.distinct().forEach { runCatching { c.indexer.refreshFolder(it) } }
+                        c.foldersChanged(entries.mapNotNull { it.parent })
                         c.ui.message.value = when {
                             r.rolledBack -> ctx.getString(R.string.rename_rolled_back)
                             r.failed > 0 -> ctx.getString(R.string.rename_partial, r.renamed, r.failed)

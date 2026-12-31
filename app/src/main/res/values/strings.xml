@@ -509,4 +509,12 @@
         <item quantity="one">%1$d file (%2$s) will go to the trash. You can restore it from there.</item>
         <item quantity="other">%1$d files (%2$s) will go to the trash. You can restore them from there.</item>
     </plurals>
+    <string name="trash_restore_failed">%d items couldn\'t be restored. They are still in the trash.</string>
+    <string name="apk_install">Install</string>
+    <string name="apk_note">Android app. Install it only if you trust where it came from.</string>
+    <string name="apk_full_only">This edition works on chosen folders only and can\'t install apps. Use the full edition.</string>
+    <plurals name="search_results_n">
+        <item quantity="one">%s result</item>
+        <item quantity="other">%s results</item>
+    </plurals>
 </resources>
