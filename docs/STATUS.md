@@ -12,6 +12,11 @@ Last updated: 2026-12-31 · version **1.0.0-beta3, build 5** (beta, not stable)
 | M5 Tools | Partial | ZIP and batch rename done. TalkBack, 200% font and a real tablet NOT RUN |
 | M6 Delivery | Partial | CI, signed release for direct install, docs. No reference-phone measurements, no upgrade test |
 
+## Build 5 (2026-12-31), the viewer
+- **Emulator** (Android 14, run 52991329897 on `9464a50`): all 8 screen-flow tests passed, one of them opening pictures, a video with subtitles, a song, a PDF, a broken PDF and old Arabic text. The shrunk release build played a clip.
+- The full set ran on `c8fbf47` (run 52986468217): everything passed but the new viewer test, which found that Trash inside the viewer lost the list. Fixed and rerun since.
+- **Not tested:** a real phone, long or 4K videos, large PDFs, SD card.
+
 ## Build 4 (2026-12-31), repairs after a full review
 What changed is in [CHANGELOG](../CHANGELOG.md). Tested on:
 - **JVM:** 49 core and 55 storage tests.
