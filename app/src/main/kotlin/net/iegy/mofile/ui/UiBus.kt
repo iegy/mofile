@@ -6,7 +6,7 @@ import net.iegy.mofile.core.model.Entry
 import net.iegy.mofile.core.model.NodeRef
 import net.iegy.mofile.core.naming.Category
 
-enum class DestMode { COPY, MOVE, RESTORE, ZIP_CREATE, EXTRACT }
+enum class DestMode { COPY, MOVE, RESTORE, ZIP_CREATE, EXTRACT, VAULT_OUT }
 
 /** What the destination picker is choosing a folder for. */
 data class DestRequest(
@@ -17,6 +17,7 @@ data class DestRequest(
     val zipSource: Entry? = null,
     val zipEntries: List<String> = emptyList(),
     val zipName: String? = null,
+    val vaultIds: List<String> = emptyList(),
     /** Two-pane copy/move: the other pane's folder, shown straight in the review step. */
     val presetDest: NodeRef? = null,
 )
@@ -42,6 +43,13 @@ class UiBus {
     /** Text file open in the editor. */
     val editor = MutableStateFlow<Entry?>(null)
     val dest = MutableStateFlow<DestRequest?>(null)
+    /** Files picked up by Copy or Cut. */
+    val clip = MutableStateFlow<Clip?>(null)
+    /** Password typed for the open archive, and whether it turned out wrong. In memory only. */
+    val zipPassword = MutableStateFlow<String?>(null)
+    val zipPasswordWrong = MutableStateFlow(false)
+    /** Files on their way into the vault, waiting for it to be opened. */
+    val vaultPending = MutableStateFlow<List<Entry>>(emptyList())
     /** Selection handed to batch tools (rename, zip). */
     val toolRefs = MutableStateFlow<List<Entry>>(emptyList())
     /** Archive opened in the zip browser. */

@@ -35,9 +35,9 @@ data class Prefs(
 
 /** Tiles on the home screen; the person picks which show and in what order. */
 enum class HomeShortcut {
-    FAVORITES, LARGE_FILES, DOWNLOADS, HIDDEN_FILES, TRASH, BASKET, OPERATIONS, SPACE;
+    FAVORITES, LARGE_FILES, DOWNLOADS, HIDDEN_FILES, TRASH, BASKET, OPERATIONS, SPACE, VAULT;
     companion object {
-        val DEFAULT = listOf(FAVORITES, LARGE_FILES, DOWNLOADS, HIDDEN_FILES, TRASH)
+        val DEFAULT = listOf(FAVORITES, LARGE_FILES, DOWNLOADS, HIDDEN_FILES, TRASH, VAULT)
         fun parse(s: String?): List<HomeShortcut> =
             if (s == null) DEFAULT else s.split(',').mapNotNull { n -> entries.firstOrNull { it.name == n } }.distinct()
     }
@@ -70,7 +70,8 @@ class Settings(context: Context) {
         oldDays = sp.getInt("oldDays", 90).coerceIn(7, 3650),
         largeMb = sp.getInt("largeMb", 500).coerceIn(10, 100_000),
         twoPane = sp.getBoolean("twoPane", true),
-        shortcuts = HomeShortcut.parse(sp.getString("shortcuts", null)),
+        // Shown once to people who chose their shortcuts before the vault existed. They can take it off again.
+        shortcuts = HomeShortcut.parse(sp.getString("shortcuts", null)).let { if (sp.getBoolean("vaultOffered", false) || HomeShortcut.VAULT in it) it else it + HomeShortcut.VAULT },
     )
 
     fun update(f: (Prefs) -> Prefs) {
@@ -92,6 +93,7 @@ class Settings(context: Context) {
             .putInt("oldDays", n.oldDays)
             .putInt("largeMb", n.largeMb)
             .putBoolean("twoPane", n.twoPane)
+            .putBoolean("vaultOffered", true)
             .putString("shortcuts", n.shortcuts.joinToString(",") { it.name })
             .apply()
         _prefs.value = n

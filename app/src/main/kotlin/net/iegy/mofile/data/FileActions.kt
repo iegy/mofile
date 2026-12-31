@@ -34,7 +34,16 @@ class FileActions(
     private val context: Context,
     private val sources: SourceRepository,
     private val engine: OperationEngine,
+    private val vault: VaultControl,
 ) {
+    /** The content of a file, wherever it is: a folder, a document provider or the vault. */
+    private suspend fun open(ref: NodeRef): java.io.InputStream? {
+        if (VaultControl.isVault(ref)) return vault.stream(ref)
+        val s = sources.get(ref.sourceId) ?: return null
+        return (sources.backend(s).openRead(ref) as? StorageResult.Ok)?.value
+    }
+    private fun vaultUri(e: Entry): Uri? = vault.item(e.ref)?.let { vault.uri(it, mimeOf(e)) }
+
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
 
     suspend fun source(ref: NodeRef): Source? = sources.get(ref.sourceId)
@@ -99,6 +108,7 @@ class FileActions(
 
     /** A readable content URI: the SAF document URI, or a private read-only token for local files. Never a file:// URI. */
     suspend fun contentUri(e: Entry): Uri? = io {
+        if (VaultControl.isVault(e.ref)) { vault.lend(); return@io vaultUri(e) }
         val s = sources.get(e.ref.sourceId) ?: return@io null
         if (sources.checkAccess(s) != AccessState.GRANTED || sources.backend(s).stat(e.ref) !is StorageResult.Ok) return@io null
         when (s.kind) {
@@ -139,15 +149,13 @@ class FileActions(
     }
 
     suspend fun sha256(ref: NodeRef, cancelled: () -> Boolean): String? = io {
-        val s = sources.get(ref.sourceId) ?: return@io null
-        val input = (sources.backend(s).openRead(ref) as? StorageResult.Ok)?.value ?: return@io null
+        val input = open(ref) ?: return@io null
         input.use { Hashing.sha256(it, cancelled) }
     }
 
     /** Bounded text preview; reads at most [maxBytes] and reports whether more exists. */
     suspend fun textPreview(ref: NodeRef, maxBytes: Int = 256 * 1024): Pair<String, Boolean>? = io {
-        val s = sources.get(ref.sourceId) ?: return@io null
-        val input = (sources.backend(s).openRead(ref) as? StorageResult.Ok)?.value ?: return@io null
+        val input = open(ref) ?: return@io null
         input.use { ins ->
             val buf = ByteArray(maxBytes + 1)
             var n = 0
@@ -282,6 +290,7 @@ class FileActions(
 
     /** Model for image loading: a File for local items (fast), otherwise the document URI. */
     suspend fun imageModel(e: Entry): Any? = io {
+        if (VaultControl.isVault(e.ref)) return@io vaultUri(e)
         val s = sources.get(e.ref.sourceId) ?: return@io null
         when (s.kind) {
             SourceKind.LOCAL_FS -> File(e.ref.id)

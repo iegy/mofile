@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import net.iegy.mofile.core.model.Entry
 import net.iegy.mofile.core.model.NodeRef
+import net.iegy.mofile.storage.engine.ArchiveTools
 import net.iegy.mofile.storage.engine.ZipOutcome
 import net.iegy.mofile.storage.engine.ZipTools
 import java.util.UUID
@@ -16,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * folder (they used to run in the screen's own scope and were cancelled with it), report bytes as they go,
  * and can be cancelled from the progress bar. One archive job at a time; file writes still share the engine lane.
  */
-class ArchiveJobs(private val scope: CoroutineScope, private val zip: ZipTools) {
+class ArchiveJobs(private val scope: CoroutineScope, private val zip: ZipTools, private val tools: ArchiveTools) {
     enum class Kind { CREATE, EXTRACT }
 
     data class Job(
@@ -62,7 +63,7 @@ class ArchiveJobs(private val scope: CoroutineScope, private val zip: ZipTools) 
         return true
     }
 
-    fun extract(archive: Entry, selected: Set<String>?, dest: NodeRef, folderName: String, onDone: suspend (ZipOutcome) -> Unit): Boolean {
+    fun extract(archive: Entry, selected: Set<String>?, dest: NodeRef, folderName: String, password: String? = null, onDone: suspend (ZipOutcome) -> Unit): Boolean {
         synchronized(this) {
             if (_current.value != null) return false
             cancelFlag.set(false)
@@ -70,7 +71,7 @@ class ArchiveJobs(private val scope: CoroutineScope, private val zip: ZipTools) 
         }
         scope.launch {
             val r = try {
-                zip.extract(archive, selected, dest, folderName, progress(), cancelled = { cancelFlag.get() })
+                tools.extract(archive, selected, dest, folderName, progress(), cancelled = { cancelFlag.get() }, password = password)
             } finally {
                 _current.value = null
             }

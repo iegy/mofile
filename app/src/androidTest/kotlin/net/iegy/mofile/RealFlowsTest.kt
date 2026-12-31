@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -45,6 +46,7 @@ import net.iegy.mofile.data.EditLoad
 import net.iegy.mofile.data.SaveOutcome
 import net.iegy.mofile.ui.Routes
 import net.iegy.mofile.ui.screens.BrowserVm
+import net.iegy.mofile.ui.screens.TabsVm
 import net.iegy.mofile.ui.syncLocalRoots
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -122,7 +124,12 @@ class RealFlowsTest {
 
     private fun pane(s: ActivityScenario<MainActivity>, i: Int): BrowserVm {
         lateinit var vm: BrowserVm
-        s.onActivity { vm = ViewModelProvider(it)["pane$i", BrowserVm::class.java] }
+        s.onActivity { vm = if (i == 0) ViewModelProvider(it)["tabs", TabsVm::class.java].current else ViewModelProvider(it)["pane$i", BrowserVm::class.java] }
+        return vm
+    }
+    private fun tabs(s: ActivityScenario<MainActivity>): TabsVm {
+        lateinit var vm: TabsVm
+        s.onActivity { vm = ViewModelProvider(it)["tabs", TabsVm::class.java] }
         return vm
     }
 
@@ -143,7 +150,7 @@ class RealFlowsTest {
         compose.waitForIdle()
         compose.onAllNodesWithContentDescription(str(R.string.more))[0].performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(str(item)).performClick()
+        compose.onNodeWithText(str(item)).performScrollTo().performClick()
         compose.waitForIdle()
     }
 
@@ -187,7 +194,7 @@ class RealFlowsTest {
             compose.onNodeWithText("again.md").performClick()
             compose.waitForIdle()
             compose.onAllNodesWithContentDescription(str(R.string.more))[0].performClick()
-            compose.onNodeWithText(str(R.string.zip_create)).performClick()
+            compose.onNodeWithText(str(R.string.zip_create)).performScrollTo().performClick()
             compose.waitForIdle()
             confirmDialog("two.zip", R.string.create)
             note("[$tag] zip of two files: ${waitFor("two.zip on disk", 30_000) { File(d, "two.zip").exists() }}ms")
@@ -320,6 +327,178 @@ class RealFlowsTest {
             open("a4.txt"); waitFor("old Arabic text") { compose.onAllNodesWithText("نص عربي قديم من ويندوز").fetchSemanticsNodes().isNotEmpty() }
             shot("viewer-9-text")
         }
+    }
+
+    private fun shown(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    private fun shown(id: Int) = shown(str(id))
+    private fun asset(name: String, to: File) = inst.context.assets.open(name).use { i -> to.outputStream().use { i.copyTo(it) } }
+    private fun tapDialog(id: Int) = compose.onNode(hasText(str(id)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+
+    /** Two tabs, copy in one and paste in the other, then a clash that has to ask, then cut. */
+    @Test fun tabsAndPaste() {
+        val (d, ref) = seed()
+        val to = File(d, "Photos")
+        launch().use { sc ->
+            val t = tabs(sc)
+            inst.runOnMainSync { t.current.open(ref(d)) }
+            waitFor("folder") { shown("notes.md") }
+            assertEquals("one folder shows no tabs", 0, count("tab0"))
+            menuOn("Photos", R.string.tab_open_in)
+            waitFor("second tab") { count("tab1") == 1 && shown("IMG_0000.jpg") }
+            assertEquals(1, t.tabs.value.index)
+            compose.onNodeWithTag("tab0").performClick()
+            waitFor("first tab again") { shown("notes.md") }
+
+            compose.onNodeWithText("notes.md").performTouchInput { longClick() }
+            compose.onNode(hasText(str(R.string.copy)) and hasClickAction()).performClick()
+            waitFor("paste bar") { count("paste") == 1 }
+            compose.onNodeWithTag("tab1").performClick()
+            waitFor("target tab") { shown("IMG_0000.jpg") }
+            shot("tabs-1-paste")
+            compose.onNodeWithTag("paste").performClick()
+            note("[tabs] pasted: ${waitFor("pasted file") { File(to, "notes.md").exists() }}ms")
+            assertTrue("copy leaves the original", File(d, "notes.md").exists())
+            waitFor("shown without leaving the folder") { pump(200); shown("notes.md") }
+            shot("tabs-2-pasted")
+            assertEquals(null, c.ui.clip.value)
+
+            // The same name again: now there is something to decide, so it asks.
+            compose.onNodeWithTag("tab0").performClick(); waitFor("first tab") { shown("Report 2024.txt") }
+            compose.onNodeWithText("notes.md").performTouchInput { longClick() }
+            compose.onNode(hasText(str(R.string.copy)) and hasClickAction()).performClick()
+            compose.onNodeWithTag("tab1").performClick(); waitFor("tab 1") { shown("IMG_0000.jpg") }
+            compose.onNodeWithTag("paste").performClick()
+            waitFor("review") { shown(R.string.policy_keep_both) }
+            sc.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+
+            waitFor("back to tabs") { count("tab0") == 1 }
+            compose.onNodeWithTag("tab0").performClick(); waitFor("tab 0") { shown("Report 2024.txt") }
+            compose.onNodeWithText("Report 2024.txt").performTouchInput { longClick() }
+            compose.onNode(hasText(str(R.string.cut)) and hasClickAction()).performClick()
+            // Pasting where it already is changes nothing.
+            compose.onNodeWithTag("paste").performClick(); pump(500); assertTrue(File(d, "Report 2024.txt").exists())
+            compose.onNodeWithTag("tab1").performClick(); waitFor("tab 1 again") { shown("IMG_0000.jpg") }
+            compose.onNodeWithTag("paste").performClick()
+            waitFor("moved") { File(to, "Report 2024.txt").exists() && !File(d, "Report 2024.txt").exists() }
+
+            sc.recreate()
+            assertEquals("tabs survive", 2, tabs(sc).tabs.value.list.size)
+            inst.runOnMainSync { tabs(sc).close(1) }
+            waitFor("one left") { count("tab0") == 0 }
+        }
+    }
+
+    @Test fun lockedArchives() {
+        val (d, ref) = seed()
+        val m = File(d, "Arc").apply { mkdirs() }
+        for (n in listOf("rar5-hpsw.rar", "locked.7z", "rar3-vols.part1.rar", "rar3-vols.part2.rar", "rar3-vols.part3.rar")) asset(n, File(m, n))
+        launch().use { sc ->
+            inst.runOnMainSync { tabs(sc).current.open(ref(m)) }
+            waitFor("archives") { shown("rar5-hpsw.rar") }
+            compose.onNodeWithText("rar5-hpsw.rar").performClick()
+            waitFor("asks") { count("password") == 1 }
+            compose.onNodeWithTag("password").performTextReplacement("nope"); tapDialog(R.string.open)
+            waitFor("says wrong") { pump(200); shown(R.string.err_password) }
+            shot("archive-1-wrong")
+            compose.onNodeWithTag("password").performTextReplacement("password"); tapDialog(R.string.open)
+            note("[rar] opened: ${waitFor("names") { pump(200); shown("stest1.txt") }}ms")
+            shot("archive-2-open")
+            sc.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        }
+        runBlocking {
+            fun e(n: String) = runBlocking { (c.actions.stat(ref(File(m, n))) as net.iegy.mofile.core.backend.StorageResult.Ok).value }
+            assertTrue(c.archiveTools.extract(e("locked.7z"), null, ref(m), "seven", {}, { false }, "password").ok)
+            assertEquals("تقرير", File(m, "seven/مستندات/تقرير.txt").readText())
+            assertTrue(c.archiveTools.extract(e("rar3-vols.part2.rar"), null, ref(m), "vols", {}, { false }).ok)
+            assertEquals(205000L, File(m, "vols/vols/bigfile.txt").length())
+        }
+    }
+
+    /** The whole life of a private file: in, seen inside, locked away, opened again and back to its place. */
+    @Test fun vault_wholeStory() {
+        val dirVault = File(Environment.getExternalStorageDirectory(), net.iegy.mofile.storage.vault.Vault.DIR)
+        fun clean() { inst.runOnMainSync { c.vault.lock() }; dirVault.deleteRecursively(); File(app.filesDir, "vault-keys.mfk").delete(); c.vault.vault.refresh() }
+        clean(); c.vault.setAutoLock(60)
+        net.iegy.mofile.ui.SecureScreen.testing = true
+        val (d, ref) = seed()
+        val m = File(d, "Private").apply { mkdirs() }
+        pic(File(m, "a1.jpg"), Color.MAGENTA); asset("clip.mp4", File(m, "a2.mp4")); File(m, "a3.txt").writeText("سر صغير\n")
+        val before = m.listFiles()!!.associate { it.name to it.readBytes() }
+        try {
+            launch().use { sc ->
+                fun back() { sc.onActivity { it.onBackPressedDispatcher.onBackPressed() }; compose.waitForIdle() }
+                inst.runOnMainSync { tabs(sc).current.open(ref(m)) }
+                waitFor("private files") { shown("a3.txt") }
+                compose.onNodeWithText("a1.jpg").performTouchInput { longClick() }
+                compose.onNodeWithText("a2.mp4").performClick()
+                menuOn("a3.txt", R.string.vault_move_in)
+                waitFor("create screen") { count("password_new") == 1 }
+                shot("vault-1-create")
+                compose.onNodeWithTag("password_new").performTextReplacement("short")
+                assertTrue(shown(app.getString(R.string.vault_password_short, 8)))
+                compose.onNodeWithTag("password_new").performTextReplacement("sesame 2026")
+                compose.onNodeWithTag("password_again").performTextReplacement("sesame 2026")
+                compose.onNodeWithTag("password_set").performScrollTo().performClick()
+                note("[vault] created: ${waitFor("recovery key", 60_000) { pump(200); count("recovery_code") == 1 }}ms")
+                val code = textOf("recovery_code").replace("\n", "-")
+                shot("vault-2-recovery")
+                compose.onNodeWithTag("recovery_kept").performScrollTo().performClick()
+                compose.onNodeWithTag("recovery_done").performScrollTo().performClick()
+                waitFor("asks before moving") { pump(200); shown(R.string.vault_add) }
+                shot("vault-3-confirm")
+                assertEquals("nothing moved yet", 3, m.listFiles()!!.size)
+                tapDialog(R.string.vault_add)
+                note("[vault] moved in: ${waitFor("originals gone", 60_000) { m.listFiles()!!.isEmpty() }}ms")
+                waitFor("listed inside") { pump(200); shown("a1.jpg") && c.vault.job.value == null }
+                pump(1000); shot("vault-4-inside")
+                assertEquals(3, dirVault.listFiles()!!.count { it.name.endsWith(".mfv") })
+
+                compose.onNodeWithText("a1.jpg").performClick()
+                waitFor("picture from the vault") { textOf("viewer_count").endsWith("/ 3") }
+                pump(1000); shot("vault-5-picture")
+                back(); waitFor("inside again") { shown("a2.mp4") }
+                compose.onNodeWithText("a2.mp4").performClick()
+                note("[vault] video moving: ${waitFor("video from the vault plays", 30_000) { pump(300); textOf("player_time") >= "0:01" }}ms")
+                shot("vault-6-video"); back()
+                waitFor("inside once more") { shown("a3.txt") }
+
+                // Other apps get the real bytes, but only while it is open.
+                val e = c.vault.vault.items.value.first { it.meta.name == "a2.mp4" }.let { c.vault.entry(it) }
+                val uri = runBlocking { c.actions.contentUri(e) }!!
+                assertTrue(app.contentResolver.openInputStream(uri)!!.use { it.readBytes() }.contentEquals(before.getValue("a2.mp4")))
+                compose.onNodeWithTag("vault_lock").performClick()
+                waitFor("locked") { pump(200); count("vault_password") == 1 }
+                assertTrue(runCatching { app.contentResolver.openInputStream(uri)!!.use { it.readBytes() } }.isFailure)
+                shot("vault-7-locked")
+                compose.onNodeWithTag("vault_password").performTextReplacement("wrong one"); compose.onNodeWithTag("vault_open").performClick()
+                waitFor("refused", 60_000) { pump(200); shown(R.string.err_password) }
+                compose.onNodeWithTag("vault_password").performTextReplacement("sesame ٢٠٢٦"); compose.onNodeWithTag("vault_open").performClick()
+                note("[vault] opened: ${waitFor("open again", 60_000) { pump(200); shown("a1.jpg") }}ms")
+
+                // Leaving MoFile locks it. The recovery key opens it too.
+                c.vault.setAutoLock(0)
+                sc.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+                waitFor("locks when left") { c.vault.vault.state.value == net.iegy.mofile.storage.vault.Vault.State.LOCKED }
+                sc.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+                assertEquals(net.iegy.mofile.data.Unlock.OPEN, runBlocking { c.vault.recover(code) })
+
+                waitFor("inside after recovery") { pump(200); shown("a1.jpg") }
+                compose.onNodeWithText("a1.jpg").performTouchInput { longClick() }
+                compose.onNodeWithText("a2.mp4").performClick(); compose.onNodeWithText("a3.txt").performClick()
+                compose.onNodeWithText(str(R.string.vault_take_out)).performClick()
+                waitFor("where to") { shown(R.string.vault_out_back) }
+                compose.onNodeWithText(str(R.string.vault_out_back)).performClick()
+                waitFor("all back", 60_000) { m.listFiles()!!.count { !it.name.startsWith(".") } == 3 && c.vault.job.value == null }
+                for ((n, b) in before) assertTrue(n, File(m, n).readBytes().contentEquals(b))
+            }
+            // Outside tests nothing can photograph these screens.
+            net.iegy.mofile.ui.SecureScreen.testing = false
+            ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, Routes.VAULT)).use { sc ->
+                waitFor("vault screen") { count("vault_password") == 1 || c.vault.vault.state.value == net.iegy.mofile.storage.vault.Vault.State.OPEN }
+                pump(500)
+                sc.onActivity { assertTrue(it.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0) }
+            }
+        } finally { net.iegy.mofile.ui.SecureScreen.testing = false; clean() }
     }
 
     /** Open a text file, tap Edit, change it, save; then leave with unsaved changes and discard. */

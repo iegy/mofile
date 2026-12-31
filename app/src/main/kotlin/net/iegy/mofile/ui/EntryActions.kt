@@ -12,6 +12,7 @@ import net.iegy.mofile.core.model.Entry
 import net.iegy.mofile.core.model.NodeRef
 import net.iegy.mofile.core.naming.FileNames
 import net.iegy.mofile.db.PinHelper
+import net.iegy.mofile.storage.engine.ArchiveTools
 import net.iegy.mofile.storage.engine.TrashOutcome
 import net.iegy.mofile.storage.engine.RestoreOutcome
 
@@ -40,15 +41,17 @@ fun errorText(ctx: Context, code: ErrorCode?): String = ctx.getString(
         ErrorCode.VERIFY_FAILED -> R.string.err_verify
         ErrorCode.TARGET_INSIDE_SOURCE -> R.string.err_inside_self
         ErrorCode.TOO_LARGE -> R.string.err_too_large
+        ErrorCode.PASSWORD -> R.string.err_password
+        ErrorCode.PART_MISSING -> R.string.err_part_missing
         ErrorCode.IO, ErrorCode.UNKNOWN, null -> R.string.err_io
     },
 )
 
-/** Folder → browse, ZIP → archive view, anything else → viewer. [around] is the list it was tapped in. */
+/** Folder → browse, archive → archive view, anything else → viewer. [around] is the list it was tapped in. */
 fun AppContainer.openEntry(nav: NavHostController, e: Entry, around: List<Entry> = emptyList(), browse: (Entry) -> Unit) {
     when {
         e.isDirectory -> browse(e)
-        FileNames.extension(e.name) == "zip" -> { ui.zip.value = e; nav.navigate(Routes.ZIP) }
+        ArchiveTools.kind(e.name) != null -> { ui.zipPassword.value = null; ui.zipPasswordWrong.value = false; ui.zip.value = e; nav.navigate(Routes.ZIP) }
         else -> { ui.viewerList.value = around; ui.viewer.value = e; nav.navigate(Routes.VIEWER) }
     }
 }

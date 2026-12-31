@@ -51,7 +51,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import net.iegy.mofile.AppContainer
 import net.iegy.mofile.R
@@ -72,7 +74,10 @@ import net.iegy.mofile.ui.screens.SearchScreen
 import net.iegy.mofile.ui.screens.SettingsScreen
 import net.iegy.mofile.ui.screens.SourcesScreen
 import net.iegy.mofile.ui.screens.SpaceScreen
+import net.iegy.mofile.ui.screens.TabsVm
 import net.iegy.mofile.ui.screens.TrashScreen
+import net.iegy.mofile.ui.screens.VaultBar
+import net.iegy.mofile.ui.screens.VaultScreen
 import net.iegy.mofile.ui.screens.ViewerScreen
 import net.iegy.mofile.ui.screens.ZipBrowseScreen
 
@@ -99,9 +104,10 @@ object Routes {
     const val LARGE = "large"
     const val FAVORITES = "favorites"
     const val EDITOR = "editor"
+    const val VAULT = "vault"
     val TOP = listOf(HOME, BROWSE, SPACE)
     /** Screens that may be opened directly from the launch intent (notification, shortcuts, screenshot tests). None acts on files by itself. */
-    val ENTRY = setOf(BROWSE, OPS, BASKET, TRASH, SETTINGS, SOURCES, ABOUT, LICENSES, SPACE, SEARCH, LARGE, FAVORITES)
+    val ENTRY = setOf(BROWSE, OPS, BASKET, TRASH, SETTINGS, SOURCES, ABOUT, LICENSES, SPACE, SEARCH, LARGE, FAVORITES, VAULT)
 }
 
 /** Switches to a bottom-bar tab, keeping each tab's own back stack and scroll. */
@@ -127,11 +133,13 @@ fun AppContainer.openInBrowser(nav: NavHostController, ref: net.iegy.mofile.core
 @Composable
 fun MoFileRoot(c: AppContainer, startRoute: String?, onStartRouteConsumed: () -> Unit) {
     val nav = rememberNavController()
-    val pane0: BrowserVm = viewModel(key = "pane0")
+    val tabs: TabsVm = viewModel(key = "tabs")
     val pane1: BrowserVm = viewModel(key = "pane1")
     val snack = remember { SnackbarHostState() }
     val selecting by c.ui.selecting.collectAsState()
     val archiveJob by c.archives.current.collectAsState()
+    val vaultJob by c.vault.job.collectAsState()
+    val copying by remember { c.engine.progress.map { it.isNotEmpty() }.distinctUntilChanged() }.collectAsState(false)
     val basket by c.basket.items.collectAsState(initial = emptyList())
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
@@ -166,12 +174,14 @@ fun MoFileRoot(c: AppContainer, startRoute: String?, onStartRouteConsumed: () ->
         val top = route in Routes.TOP
         // Nested screens own their action bars. The outer scaffold cannot measure them.
         val hasActions = selecting || route == Routes.LARGE || route == Routes.ZIP || route == Routes.BASKET ||
-            route == Routes.RENAME || route == Routes.DEST
+            route == Routes.RENAME || route == Routes.DEST || route == Routes.VAULT
         Scaffold(
             snackbarHost = { SnackbarHost(snack, Modifier.padding(bottom = if (hasActions) 88.dp else 0.dp)) },
             bottomBar = {
                 Column {
                 ArchiveBar()
+                VaultBar()
+                if (route != Routes.OPS) OpsBar { nav.navigate(Routes.OPS) { launchSingleTop = true } }
                 if (top && !selecting) Column {
                     AnimatedVisibility(basket.isNotEmpty()) { BasketBar(basket.size) { nav.navigate(Routes.BASKET) } }
                     NavigationBar {
@@ -185,7 +195,7 @@ fun MoFileRoot(c: AppContainer, startRoute: String?, onStartRouteConsumed: () ->
         ) { pad ->
             NavHost(
                 nav, startDestination = start,
-                modifier = Modifier.padding(bottom = if ((top && !selecting) || archiveJob != null) pad.calculateBottomPadding() else 0.dp),
+                modifier = Modifier.padding(bottom = if ((top && !selecting) || archiveJob != null || vaultJob != null || copying) pad.calculateBottomPadding() else 0.dp),
                 // Soft fade with a slight zoom: works the same in Arabic and English, and never slides content sideways.
                 enterTransition = { fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.96f) },
                 exitTransition = { fadeOut(tween(160)) },
@@ -198,7 +208,7 @@ fun MoFileRoot(c: AppContainer, startRoute: String?, onStartRouteConsumed: () ->
                     // Current window width, so split screen and resizing switch layouts too. Pane state lives in the view models.
                     val wide = LocalConfiguration.current.screenWidthDp >= 840
                     val twoPanePref = c.settings.prefs.collectAsState().value.twoPane
-                    BrowseScreen(pane0, pane1, wide = wide, twoPane = wide && twoPanePref)
+                    BrowseScreen(tabs, pane1, wide = wide, twoPane = wide && twoPanePref)
                 }
                 composable(Routes.SPACE) { SpaceScreen() }
                 composable(Routes.SEARCH) { SearchScreen() }
@@ -216,6 +226,7 @@ fun MoFileRoot(c: AppContainer, startRoute: String?, onStartRouteConsumed: () ->
                 composable(Routes.LARGE) { LargeFilesScreen() }
                 composable(Routes.FAVORITES) { FavoritesScreen() }
                 composable(Routes.EDITOR) { EditorScreen() }
+                composable(Routes.VAULT) { VaultScreen() }
             }
         }
     }

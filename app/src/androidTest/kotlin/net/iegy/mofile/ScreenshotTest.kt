@@ -97,14 +97,14 @@ class ScreenshotTest {
                 delay(1500)
                 sc.onActivity { a ->
                     val vp = androidx.lifecycle.ViewModelProvider(a)
-                    val left = vp["pane0", net.iegy.mofile.ui.screens.BrowserVm::class.java]
+                    val left = vp["tabs", net.iegy.mofile.ui.screens.TabsVm::class.java].current
                     val right = vp["pane1", net.iegy.mofile.ui.screens.BrowserVm::class.java]
                     left.open(ref("Documents"))
                     if (wide) right.open(ref("Pictures/Trip"))
                 }
                 delay(1500)
                 sc.onActivity { a ->
-                    val left = androidx.lifecycle.ViewModelProvider(a)["pane0", net.iegy.mofile.ui.screens.BrowserVm::class.java]
+                    val left = androidx.lifecycle.ViewModelProvider(a)["tabs", net.iegy.mofile.ui.screens.TabsVm::class.java].current
                     left.open(ref(if (wide) "Download" else "Pictures/Trip"))
                 }
                 delay(2500)

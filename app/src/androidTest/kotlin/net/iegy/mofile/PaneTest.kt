@@ -78,7 +78,7 @@ class PaneTest {
 
     private fun panes(s: ActivityScenario<MainActivity>): Pair<BrowserVm, BrowserVm> {
         lateinit var p: Pair<BrowserVm, BrowserVm>
-        s.onActivity { a -> val vp = ViewModelProvider(a); p = vp["pane0", BrowserVm::class.java] to vp["pane1", BrowserVm::class.java] }
+        s.onActivity { a -> val vp = ViewModelProvider(a); p = vp["tabs", net.iegy.mofile.ui.screens.TabsVm::class.java].current to vp["pane1", BrowserVm::class.java] }
         return p
     }
 

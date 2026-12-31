@@ -25,9 +25,13 @@ class OpsController(private val app: Application, private val c: AppContainer) {
     @Volatile var running: String? = null
         private set
 
+    /** Started by a plain Paste, with no screen of its own: the person is told how it ended. */
+    private val announced = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     @Synchronized
-    fun submit(opId: String) {
+    fun submit(opId: String, announce: Boolean = false) {
         if (opId == running || opId in queue) return
+        if (announce) announced += opId
         queue.addLast(opId)
         _queued.value = queue.toList()
         ContextCompat.startForegroundService(app, Intent(app, FileOpsService::class.java))
@@ -82,6 +86,14 @@ class OpsController(private val app: Application, private val c: AppContainer) {
     internal suspend fun onResult(r: RunResult) {
         c.basket.retarget(r.moved)
         val op = c.db.operations().get(r.opId) ?: return
+        if (announced.remove(r.opId)) {
+            val n = c.db.operations().items(r.opId).count { it.parentItemId == null && it.state == ItemState.DONE.name }
+            c.ui.message.value = when (r.outcome) {
+                BatchOutcome.DONE -> app.resources.getQuantityString(if (op.kind == OpKind.MOVE.name) net.iegy.mofile.R.plurals.pasted_moved else net.iegy.mofile.R.plurals.pasted_copied, n, n)
+                BatchOutcome.CANCELLED -> app.getString(net.iegy.mofile.R.string.err_cancelled)
+                else -> app.getString(net.iegy.mofile.R.string.paste_incomplete)
+            }
+        }
         val folders = LinkedHashSet<String>()
         if (op.kind == OpKind.MOVE.name) {
             // The index still knows where a moved item was, even for providers that can't say so once it's gone.

@@ -116,6 +116,7 @@ fun DestinationScreen() {
             DestMode.MOVE -> R.string.dest_move_title
             DestMode.RESTORE -> R.string.dest_restore_title
             DestMode.EXTRACT -> R.string.dest_extract_title
+            DestMode.VAULT_OUT -> R.string.vault_out_title
             DestMode.ZIP_CREATE -> R.string.dest_zip_title
         },
     )
@@ -162,10 +163,16 @@ fun DestinationScreen() {
                 c.foldersChanged(listOf(dest))
                 nav.popBackStack()
             }
+            DestMode.VAULT_OUT -> {
+                c.vault.restore(ctx, r.vaultIds, dest)
+                c.ui.dest.value = null
+                nav.popBackStack()
+            }
             DestMode.EXTRACT, DestMode.ZIP_CREATE -> {
                 val zip = r.zipSource ?: return
-                val folderName = FileNames.split(zip.name).first.ifBlank { "archive" }
-                val started = c.archives.extract(zip, r.zipEntries.toSet().ifEmpty { null }, dest, folderName) { res ->
+                val folderName = FileNames.split(zip.name).first.replace(Regex("\\.part\\d+$", RegexOption.IGNORE_CASE), "").ifBlank { "archive" }
+                val started = c.archives.extract(zip, r.zipEntries.toSet().ifEmpty { null }, dest, folderName, c.ui.zipPassword.value) { res ->
+                    if (res.code == net.iegy.mofile.core.backend.ErrorCode.PASSWORD) { c.ui.zipPassword.value = null; c.ui.zipPasswordWrong.value = true }
                     c.foldersChanged(listOf(dest))
                     c.ui.message.value = when {
                         res.ok && res.rejected.isEmpty() -> ctx.getString(R.string.zip_extracted, res.written)
@@ -279,7 +286,7 @@ fun DestinationScreen() {
                             when (r.mode) {
                                 DestMode.COPY -> R.string.copy_here
                                 DestMode.MOVE -> R.string.move_here
-                                DestMode.RESTORE -> R.string.restore_here
+                                DestMode.RESTORE, DestMode.VAULT_OUT -> R.string.restore_here
                                 else -> R.string.extract_here
                             },
                         ),

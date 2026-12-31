@@ -47,6 +47,16 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra(EXTRA_ROUTE)?.let { route = it }
     }
 
+    override fun onStart() {
+        super.onStart()
+        c.vault.back()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) c.vault.left()
+    }
+
     override fun onResume() {
         super.onResume()
         // Permissions can change while we are away (revoked tree, all-files toggle, SD card removed).

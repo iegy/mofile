@@ -8,6 +8,7 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import net.iegy.mofile.MoFileApp
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.UUID
@@ -17,22 +18,27 @@ import java.util.concurrent.ConcurrentHashMap
  * Read-only provider for files that MoFile reaches through all-files access (full flavor).
  * Each shared file gets an opaque random token valid for this process only; no path or storage root is
  * ever exposed, and nothing can be written. SAF items are shared with their own document URIs instead.
+ * Files in the vault are decrypted as they are read, and their tokens die when it locks.
  */
 class ShareProvider : ContentProvider() {
-    private data class Shared(val file: File, val name: String, val mime: String)
+    /** Exactly one of [file] and [vaultId] is set. */
+    private data class Shared(val file: File?, val vaultId: String?, val name: String, val size: Long, val mime: String)
 
     override fun onCreate(): Boolean = true
 
     private fun lookup(uri: Uri): Shared {
         val token = uri.pathSegments.firstOrNull() ?: throw FileNotFoundException()
         val s = tokens[token] ?: throw FileNotFoundException()
-        if (!s.file.isFile) throw FileNotFoundException()
+        if (s.file != null && !s.file.isFile) throw FileNotFoundException()
         return s
     }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (mode != "r") throw SecurityException("read-only")
-        return ParcelFileDescriptor.open(lookup(uri).file, ParcelFileDescriptor.MODE_READ_ONLY)
+        val s = lookup(uri)
+        if (s.file != null) return ParcelFileDescriptor.open(s.file, ParcelFileDescriptor.MODE_READ_ONLY)
+        val app = requireNotNull(context).applicationContext as MoFileApp
+        return app.container.vault.descriptor(requireNotNull(s.vaultId)) ?: throw FileNotFoundException()
     }
 
     override fun getType(uri: Uri): String? = runCatching { lookup(uri).mime }.getOrNull()
@@ -44,7 +50,7 @@ class ShareProvider : ContentProvider() {
         c.addRow(cols.map { col ->
             when (col) {
                 OpenableColumns.DISPLAY_NAME -> s.name
-                OpenableColumns.SIZE -> s.file.length()
+                OpenableColumns.SIZE -> s.file?.length() ?: s.size
                 else -> null
             }
         })
@@ -60,10 +66,14 @@ class ShareProvider : ContentProvider() {
 
         fun authority(context: Context) = context.packageName + ".share"
 
-        fun uriFor(context: Context, file: File, name: String, mime: String): Uri {
+        fun uriFor(context: Context, file: File, name: String, mime: String) = add(context, Shared(file, null, name, 0, mime))
+        fun uriForVault(context: Context, id: String, name: String, size: Long, mime: String) = add(context, Shared(null, id, name, size, mime))
+        fun revokeVault() { tokens.values.removeAll { it.vaultId != null } }
+
+        private fun add(context: Context, s: Shared): Uri {
             val token = UUID.randomUUID().toString()
-            tokens[token] = Shared(file, name, mime)
-            return Uri.Builder().scheme("content").authority(authority(context)).appendPath(token).appendPath(name).build()
+            tokens[token] = s
+            return Uri.Builder().scheme("content").authority(authority(context)).appendPath(token).appendPath(s.name).build()
         }
     }
 }

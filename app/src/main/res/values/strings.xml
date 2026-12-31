@@ -536,4 +536,124 @@
     <string name="prop_taken">Taken</string>
     <string name="prop_camera">Camera</string>
     <string name="internal_storage">Internal storage</string>
+    <string name="tab_new">New tab</string>
+    <string name="tab_open_in">Open in new tab</string>
+    <string name="tab_close">Close tab %s</string>
+    <string name="tab_limit">Close a tab first: 10 is the most.</string>
+    <string name="cut">Cut</string>
+    <string name="copy_to">Copy to…</string>
+    <string name="move_to">Move to…</string>
+    <string name="paste_here">Paste here</string>
+    <string name="paste_same_place">These items are already here.</string>
+    <string name="paste_incomplete">Some items were not pasted. Operations shows which ones.</string>
+    <string name="err_password">Wrong password</string>
+    <string name="err_part_missing">A part of this archive is missing. All its parts must be in the same folder.</string>
+    <string name="archive_locked">This archive has a password</string>
+    <string name="archive_enter_password">Enter password</string>
+    <string name="archive_needs_memory">It was packed with settings that need more memory than this phone gives an app.</string>
+    <string name="password">Password</string>
+    <string name="password_show">Show password</string>
+    <string name="password_hide">Hide password</string>
+    <string name="vault_title">Vault</string>
+    <string name="vault_move_in">Move to vault</string>
+    <string name="vault_needs_access">The vault needs access to your storage.</string>
+    <string name="vault_give_access">Give access</string>
+    <string name="vault_intro">A locked place for your private files</string>
+    <string name="vault_intro_how">Files are encrypted with AES-256, names included. Pictures and videos open here directly, without ever being written to the phone unlocked.</string>
+    <string name="vault_intro_keeps">The vault stays on the phone even if you remove MoFile. Clearing the phone\'s storage does remove it.</string>
+    <string name="vault_intro_inside">In this edition the vault lives inside MoFile: removing the app removes the files in it.</string>
+    <string name="vault_password_new">New password</string>
+    <string name="vault_password_again">Password again</string>
+    <string name="vault_password_short">At least %d characters</string>
+    <string name="vault_password_differs">The two are not the same</string>
+    <string name="vault_password_digits">Digits alone are easier to guess. Adding letters makes it much stronger.</string>
+    <string name="vault_create">Create vault</string>
+    <string name="vault_recovery_title">Your recovery key</string>
+    <string name="vault_recovery_body">If you forget the password, this key is the only other way in. It is shown now and never again, and nobody can recover it for you. Write it down and keep it away from this phone.</string>
+    <string name="vault_recovery_kept">I have kept it somewhere safe</string>
+    <string name="vault_continue">Continue</string>
+    <string name="not_now">Not now</string>
+    <string name="fp_offer">Open with your fingerprint?</string>
+    <string name="fp_offer_body">The password still works. Adding a new fingerprint to the phone turns this off until you enter the password again.</string>
+    <string name="fp_turn_on">Turn on fingerprint</string>
+    <string name="fp_turn_off">Turn off fingerprint</string>
+    <string name="fp_is_on">Fingerprint is on</string>
+    <string name="fp_is_off">Fingerprint is off</string>
+    <string name="fp_open">Open with fingerprint</string>
+    <string name="fp_use_password">Use password</string>
+    <string name="fp_failed">Fingerprint didn\'t work. Use the password.</string>
+    <string name="fp_changed">The phone\'s fingerprints changed. Open with the password, then turn fingerprint on again.</string>
+    <string name="vault_open">Open</string>
+    <string name="vault_forgot">Forgot the password?</string>
+    <string name="vault_wait">Too many tries. Wait %d seconds.</string>
+    <string name="vault_wait_short">Too many tries. Wait a little.</string>
+    <string name="vault_recover_title">Open with the recovery key</string>
+    <string name="vault_recover_body">Type the 32 characters you wrote down. Dashes and letter size don\'t matter.</string>
+    <string name="vault_recover_wrong">That is not this vault\'s key</string>
+    <string name="vault_no_key">I don\'t have the key either</string>
+    <string name="vault_set_new_password">Open. Choose a new password from the ⋮ menu.</string>
+    <string name="vault_aside_title">Start a new vault?</string>
+    <string name="vault_aside_body">The files in the old vault can\'t be opened without its password or key, by anyone. The old vault is set aside, not deleted, in case you find them.</string>
+    <string name="vault_aside">Start a new one</string>
+    <string name="vault_lock_now">Lock now</string>
+    <string name="vault_auto_lock">Lock by itself</string>
+    <string name="lock_at_once">As soon as I leave MoFile</string>
+    <string name="lock_1">After 1 minute</string>
+    <string name="lock_5">After 5 minutes</string>
+    <string name="lock_15">After 15 minutes</string>
+    <string name="lock_screen_off">It always locks when the screen turns off.</string>
+    <string name="vault_change_password">Change password</string>
+    <string name="vault_password_changed">Password changed</string>
+    <string name="vault_new_key">New recovery key</string>
+    <string name="vault_new_key_body">You get a new key and the old one stops working.</string>
+    <string name="vault_empty">The vault is empty</string>
+    <string name="vault_empty_body">Select files anywhere in MoFile, open ⋮ and choose Move to vault.</string>
+    <string name="vault_add">Move</string>
+    <string name="vault_add_body">Each file is encrypted and checked, then its original is deleted. Copies that other apps made, such as cloud backups, stay where they are.</string>
+    <string name="vault_take_out">Take out</string>
+    <string name="vault_out_title">Take out of the vault</string>
+    <string name="vault_out_back">Back to where they were</string>
+    <string name="vault_out_choose">Choose a folder…</string>
+    <string name="vault_moving_in">Moving into the vault</string>
+    <string name="vault_moving_out">Taking out of the vault</string>
+    <plurals name="clip_n">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
+    <plurals name="pasted_copied">
+        <item quantity="one">Copied %d item</item>
+        <item quantity="other">Copied %d items</item>
+    </plurals>
+    <plurals name="pasted_moved">
+        <item quantity="one">Moved %d item</item>
+        <item quantity="other">Moved %d items</item>
+    </plurals>
+    <plurals name="vault_moved_in">
+        <item quantity="one">Moved %d file into the vault</item>
+        <item quantity="other">Moved %d files into the vault</item>
+    </plurals>
+    <plurals name="vault_restored">
+        <item quantity="one">Took out %d file</item>
+        <item quantity="other">Took out %d files</item>
+    </plurals>
+    <plurals name="vault_kept">
+        <item quantity="one">%d original could not be deleted</item>
+        <item quantity="other">%d originals could not be deleted</item>
+    </plurals>
+    <plurals name="vault_no_place">
+        <item quantity="one">%d file stayed: its folder is gone, choose another</item>
+        <item quantity="other">%d files stayed: their folder is gone, choose another</item>
+    </plurals>
+    <plurals name="vault_damaged">
+        <item quantity="one">%d file in the vault can\'t be read</item>
+        <item quantity="other">%d files in the vault can\'t be read</item>
+    </plurals>
+    <plurals name="vault_add_title">
+        <item quantity="one">Move %d item into the vault?</item>
+        <item quantity="other">Move %d items into the vault?</item>
+    </plurals>
+    <plurals name="vault_out_n">
+        <item quantity="one">Take out %d file</item>
+        <item quantity="other">Take out %d files</item>
+    </plurals>
 </resources>

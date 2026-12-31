@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -297,6 +298,7 @@ private fun openShortcut(c: AppContainer, nav: NavHostController, sc: HomeShortc
         HomeShortcut.BASKET -> nav.navigate(Routes.BASKET)
         HomeShortcut.OPERATIONS -> nav.navigate(Routes.OPS)
         HomeShortcut.SPACE -> nav.navigate(Routes.SPACE)
+        HomeShortcut.VAULT -> nav.navigate(Routes.VAULT)
         HomeShortcut.HIDDEN_FILES -> {
             val now = !c.settings.current.showHidden
             c.settings.update { it.copy(showHidden = now) }
@@ -473,6 +475,7 @@ fun shortcutIcon(sc: HomeShortcut, hiddenShown: Boolean): ImageVector = when (sc
     HomeShortcut.BASKET -> Icons.Filled.ShoppingBasket
     HomeShortcut.OPERATIONS -> Icons.Filled.SwapVert
     HomeShortcut.SPACE -> Icons.Filled.PieChart
+    HomeShortcut.VAULT -> Icons.Filled.Lock
 }
 
 fun shortcutLabel(sc: HomeShortcut): Int = when (sc) {
@@ -484,6 +487,7 @@ fun shortcutLabel(sc: HomeShortcut): Int = when (sc) {
     HomeShortcut.BASKET -> R.string.basket_title
     HomeShortcut.OPERATIONS -> R.string.ops_title
     HomeShortcut.SPACE -> R.string.sc_space
+    HomeShortcut.VAULT -> R.string.vault_title
 }
 
 @Composable

@@ -1,8 +1,6 @@
 package net.iegy.mofile.ui.screens
 
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -78,9 +76,13 @@ import net.iegy.mofile.core.model.Entry
 import net.iegy.mofile.core.naming.Category
 import net.iegy.mofile.core.naming.FileNames
 import net.iegy.mofile.data.EDIT_MAX_BYTES
+import net.iegy.mofile.data.VaultControl
+import net.iegy.mofile.storage.vault.Vault
 import net.iegy.mofile.ui.LocalC
 import net.iegy.mofile.ui.LocalNav
+import net.iegy.mofile.ui.KeepPrivate
 import net.iegy.mofile.ui.Routes
+import net.iegy.mofile.ui.activity
 import net.iegy.mofile.ui.categoryIcon
 import net.iegy.mofile.ui.components.ConfirmDialog
 import net.iegy.mofile.ui.components.EmptyState
@@ -107,8 +109,6 @@ private fun isPdf(e: Entry): Boolean = e.mime == "application/pdf" || FileNames.
 /** Files that are looked through together: pictures with videos, and sounds with sounds. */
 private fun album(e: Entry): Int? = when (e.category()) { Category.IMAGE, Category.VIDEO -> 0; Category.AUDIO -> 1; else -> null }
 
-private tailrec fun Context.activity(): Activity? = this as? Activity ?: (this as? ContextWrapper)?.baseContext?.activity()
-
 private suspend fun AppContainer.openWith(ctx: Context, e: Entry) {
     val apk = e.category() == Category.APK
     // Android lets an app start an install only when it declares that permission, and only the full edition does.
@@ -130,6 +130,15 @@ fun ViewerScreen() {
     if (e == null) {
         Scaffold(topBar = { MoTopBar("") }) { pad -> Column(Modifier.padding(pad)) { EmptyState(Icons.Filled.FolderOpen, stringResource(R.string.err_not_found)) } }
         return
+    }
+    val secret = VaultControl.isVault(e.ref)
+    KeepPrivate(secret)
+    if (secret) {
+        // Locking the vault closes what was open from it.
+        val nav = LocalNav.current
+        val state by c.vault.vault.state.collectAsState()
+        LaunchedEffect(state) { if (state != Vault.State.OPEN) nav.popBackStack(Routes.VIEWER, inclusive = true) }
+        if (state != Vault.State.OPEN) return
     }
     var info by rememberSaveable { mutableStateOf(c.ui.viewerInfo.value && album(e) != null) }
     val quiet = rememberSaveable { c.ui.viewerInfo.value }
@@ -245,7 +254,8 @@ private fun Gallery(items: List<Entry>, start: Entry, autoplay: Boolean, onInfo:
             IconButton({ scope.launch { c.shareEntries(ctx, listOf(now)) } }) { Icon(Icons.Filled.Share, stringResource(R.string.share), tint = Color.White) }
             IconButton({
                 val e = now
-                c.scope.launch {
+                if (VaultControl.isVault(e.ref)) lost = e // no trash in there: it is asked first
+                else c.scope.launch {
                     val kept = c.trashEntries(ctx, listOf(e))
                     if (kept.isNotEmpty()) lost = e else if (c.actions.stat(e.ref) !is StorageResult.Ok) scope.launch { leave(e) }
                 }
@@ -255,11 +265,13 @@ private fun Gallery(items: List<Entry>, start: Entry, autoplay: Boolean, onInfo:
     }
     lost?.let { e ->
         ConfirmDialog(
-            title = pluralStringResource(R.plurals.not_recoverable_title, 1, 1), body = stringResource(R.string.not_recoverable_body),
+            title = pluralStringResource(if (VaultControl.isVault(e.ref)) R.plurals.delete_permanent_title else R.plurals.not_recoverable_title, 1, 1),
+            body = stringResource(if (VaultControl.isVault(e.ref)) R.string.delete_permanent_body else R.string.not_recoverable_body),
             confirm = stringResource(R.string.delete_permanently), danger = true, onDismiss = { lost = null },
         ) {
             lost = null
-            c.scope.launch { c.deletePermanently(ctx, listOf(e)); if (c.actions.stat(e.ref) !is StorageResult.Ok) scope.launch { leave(e) } }
+            if (VaultControl.isVault(e.ref)) c.scope.launch { if (c.vault.vault.delete(listOf(e.ref.id)) > 0) scope.launch { leave(e) } }
+            else c.scope.launch { c.deletePermanently(ctx, listOf(e)); if (c.actions.stat(e.ref) !is StorageResult.Ok) scope.launch { leave(e) } }
         }
     }
 }

@@ -50,5 +50,22 @@ adb shell am start -S -W -n $pkg/.MainActivity; sleep 6
 tap "Videos"; sleep 3; adb exec-out screencap -p > screens/release/videos.png
 tap "clip.mp4"; adb exec-out screencap -p > screens/release/video.png; alive video
 adb logcat -d | grep -E "ExoPlayerImplInternal: Playback error" && { echo "the clip did not play"; exit 1; }
+# RAR and 7z libraries, the vault's encryption: also things that shrinking could break.
+adb push storage/src/test/resources/archives/rar5-crc.rar /sdcard/Download/crc.rar
+adb push storage/src/test/resources/archives/plain.7z /sdcard/Download/plain.7z
+for f in crc.rar plain.7z; do
+  adb shell am start -S -W -n $pkg/.MainActivity --es route search; sleep 5
+  adb shell input text "${f%%.*}"; sleep 4
+  tap "$f"; adb exec-out screencap -p > screens/release/archive-${f##*.}.png; alive $f
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -qE "stest1.txt|big.bin" || { echo "$f did not open"; exit 1; }
+done
+adb shell am start -S -W -n $pkg/.MainActivity --es route vault; sleep 5
+adb shell input swipe 160 500 160 100 300; sleep 1
+tap "New password"; adb shell input text "smoketest1"; adb shell input keyevent BACK; sleep 1
+adb shell input swipe 160 500 160 100 300; sleep 1
+tap "Password again"; adb shell input text "smoketest1"; adb shell input keyevent BACK; sleep 1
+adb shell input swipe 160 500 160 100 300; sleep 1
+tap "Create vault"; sleep 12; alive vault
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -q "Your recovery key" || { echo "the vault was not created"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | sort -u; exit 1; }
 if adb logcat -d -b crash | grep -q $pkg; then adb logcat -d -b crash | tail -60; exit 1; fi
 echo "release smoke test passed"

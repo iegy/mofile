@@ -65,7 +65,7 @@ fun Properties(e: Entry) {
     Prop(stringResource(R.string.prop_name), e.name) {
         IconButton({ clip.setText(AnnotatedString(e.name)); c.ui.message.value = ctx.getString(R.string.copied) }) { Icon(Icons.Filled.ContentCopy, stringResource(R.string.copy_name)) }
     }
-    Prop(stringResource(R.string.prop_location), location.ifEmpty { "…" }) {
+    if (e.parent != null) Prop(stringResource(R.string.prop_location), location.ifEmpty { "…" }) {
         e.parent?.let { p -> IconButton({ c.openInBrowser(nav, p, e.ref.key(), fromSearch = true) }) { Icon(Icons.Filled.FolderOpen, stringResource(R.string.open_location)) } }
     }
     Prop(stringResource(R.string.prop_type), stringResource(categoryLabel(e.category())) + if (e.isDirectory) "" else " · " + c.actions.mimeOf(e))

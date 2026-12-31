@@ -15,7 +15,7 @@ fun gitShortSha(): String = try {
     out.toString().trim().takeIf { p.exitValue() == 0 && it.isNotEmpty() } ?: "nogit"
 } catch (e: Exception) { "nogit" }
 
-val appVersionName = "1.0.0-beta3"
+val appVersionName = "1.0.0-beta4"
 val shortSha = gitShortSha()
 
 android {
@@ -26,7 +26,7 @@ android {
         applicationId = "net.iegy.mofile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
+        versionCode = 6
         versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GIT_SHA", "\"$shortSha\"")

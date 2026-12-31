@@ -41,13 +41,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Tab
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FolderOff
@@ -80,6 +82,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -101,6 +104,7 @@ import net.iegy.mofile.core.model.Entry
 import net.iegy.mofile.core.model.NodeRef
 import net.iegy.mofile.data.Density
 import net.iegy.mofile.data.SortBy
+import net.iegy.mofile.ui.Clip
 import net.iegy.mofile.ui.DestMode
 import net.iegy.mofile.ui.DestRequest
 import net.iegy.mofile.ui.LocalC
@@ -118,6 +122,8 @@ import net.iegy.mofile.ui.errorText
 import net.iegy.mofile.ui.foldersChanged
 import net.iegy.mofile.ui.nameError
 import net.iegy.mofile.ui.openEntry
+import net.iegy.mofile.ui.PasteBar
+import net.iegy.mofile.ui.paste
 import net.iegy.mofile.ui.pinFolder
 import net.iegy.mofile.ui.rememberFolderPicker
 import net.iegy.mofile.ui.renameOne
@@ -132,8 +138,10 @@ import net.iegy.mofile.ui.trashEntries
  * Pane state lives in two view models, so rotation and window resizing keep both panes as they were.
  */
 @Composable
-fun BrowseScreen(pane0: BrowserVm, pane1: BrowserVm, wide: Boolean, twoPane: Boolean) {
+fun BrowseScreen(tabs: TabsVm, pane1: BrowserVm, wide: Boolean, twoPane: Boolean) {
     val c = LocalC.current
+    val open0 by tabs.tabs.collectAsState()
+    val pane0 = open0.current
     var active by rememberSaveable { mutableIntStateOf(0) }
     val activeVm = if (active == 1) pane1 else pane0
     val open by c.ui.openLocation.collectAsState()
@@ -149,19 +157,19 @@ fun BrowseScreen(pane0: BrowserVm, pane1: BrowserVm, wide: Boolean, twoPane: Boo
     DisposableEffect(Unit) { onDispose { c.ui.selecting.value = false } }
     if (!twoPane) {
         // On a narrow window the pane that was active keeps showing, so nothing is lost when a window shrinks.
-        BrowserPane(activeVm, isActive = true, other = null, wide = wide, onActivate = {})
+        key(activeVm) { BrowserPane(activeVm, tabs.takeIf { activeVm === pane0 }, isActive = true, other = null, wide = wide, onActivate = {}) }
     } else {
         Row(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxHeight()) { BrowserPane(pane0, active == 0, pane1, wide) { active = 0 } }
+            Box(Modifier.weight(1f).fillMaxHeight()) { key(pane0) { BrowserPane(pane0, tabs, active == 0, pane1, wide) { active = 0 } } }
             VerticalDivider()
-            Box(Modifier.weight(1f).fillMaxHeight()) { BrowserPane(pane1, active == 1, pane0, wide) { active = 1 } }
+            Box(Modifier.weight(1f).fillMaxHeight()) { BrowserPane(pane1, null, active == 1, pane0, wide) { active = 1 } }
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boolean, onActivate: () -> Unit) {
+fun BrowserPane(vm: BrowserVm, tabs: TabsVm?, isActive: Boolean, other: BrowserVm?, wide: Boolean, onActivate: () -> Unit) {
     val c = LocalC.current
     val nav = LocalNav.current
     val ctx = LocalContext.current
@@ -170,6 +178,7 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
     val prefs by c.settings.prefs.collectAsState()
     val sources by c.sources.sources.collectAsState(initial = emptyList())
     val highlight by c.ui.highlight.collectAsState()
+    val clip by c.ui.clip.collectAsState()
     val list = st.shown
     val selecting = st.selection.isNotEmpty()
     val pick = rememberFolderPicker { vm.open(it.rootRef) }
@@ -223,6 +232,13 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
         vm.clearSelection()
         nav.navigate(Routes.DEST)
     }
+    /** With two panes the other one is the obvious place. Otherwise the files wait for Paste, wherever that will be. */
+    fun pickUp(move: Boolean) {
+        if (other?.state?.value?.location != null) { copyMove(if (move) DestMode.MOVE else DestMode.COPY); return }
+        c.ui.clip.value = Clip(move, selected())
+        vm.clearSelection()
+    }
+    fun newTab(ref: NodeRef?) { if (tabs?.open(ref) == false) c.ui.message.value = ctx.getString(R.string.tab_limit) }
     fun trashSelected() {
         val items = selected()
         vm.clearSelection()
@@ -257,11 +273,15 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
                         if (sel.size == 1) {
                             DropdownMenuItem({ Text(stringResource(R.string.rename)) }, { selMenu = false; renaming = sel.first() })
                             DropdownMenuItem({ Text(stringResource(R.string.properties)) }, { selMenu = false; c.ui.viewer.value = sel.first(); c.ui.viewerList.value = emptyList(); c.ui.viewerInfo.value = true; vm.clearSelection(); nav.navigate(Routes.VIEWER) })
+                            if (sel.first().isDirectory && tabs != null) DropdownMenuItem({ Text(stringResource(R.string.tab_open_in)) }, { selMenu = false; vm.clearSelection(); newTab(sel.first().ref) })
                             if (sel.first().isDirectory) DropdownMenuItem({ Text(stringResource(R.string.pin_folder)) }, { selMenu = false; scope.launch { c.pinFolder(ctx, sel.first()) }; vm.clearSelection() })
                         }
                         if (sel.size > 1) DropdownMenuItem({ Text(stringResource(R.string.batch_rename)) }, {
                             selMenu = false; c.ui.toolRefs.value = sel; vm.clearSelection(); nav.navigate(Routes.RENAME)
                         })
+                        DropdownMenuItem({ Text(stringResource(R.string.copy_to)) }, { selMenu = false; copyMove(DestMode.COPY) })
+                        DropdownMenuItem({ Text(stringResource(R.string.move_to)) }, { selMenu = false; copyMove(DestMode.MOVE) })
+                        DropdownMenuItem({ Text(stringResource(R.string.vault_move_in)) }, { selMenu = false; vm.clearSelection(); c.ui.vaultPending.value = sel; nav.navigate(Routes.VAULT) }, leadingIcon = { Icon(Icons.Filled.Lock, null) })
                         DropdownMenuItem({ Text(stringResource(R.string.zip_create)) }, { selMenu = false; zipping = sel })
                         DropdownMenuItem({ Text(stringResource(R.string.share)) }, { selMenu = false; scope.launch { c.shareEntries(ctx, sel) } })
                         DropdownMenuItem({ Text(stringResource(R.string.send_jisr)) }, { selMenu = false; scope.launch { c.sendToJisr(ctx, sel) } }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Send, null) })
@@ -300,6 +320,7 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
                         }
                         IconButton({ moreMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more)) }
                         DropdownMenu(moreMenu, { moreMenu = false }) {
+                            if (tabs != null) DropdownMenuItem({ Text(stringResource(R.string.tab_new)) }, { moreMenu = false; newTab(null) }, leadingIcon = { Icon(Icons.Filled.Tab, null) })
                             DropdownMenuItem({ Text(stringResource(R.string.new_folder)) }, { moreMenu = false; newFolder = true }, leadingIcon = { Icon(Icons.Filled.CreateNewFolder, null) })
                             DropdownMenuItem(
                                 { Text(stringResource(if (prefs.grid) R.string.view_list else R.string.view_grid)) },
@@ -312,6 +333,7 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
                     }
                 },
             )
+            if (tabs != null) TabStrip(tabs)
             val target = st.switchTarget
             if (st.crumbs.size > 1 || target != null) Row(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp),
@@ -380,11 +402,13 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
         }
 
         if (selecting) BottomAppBar(Modifier.navigationBarsPadding()) {
-            SelAction(Icons.Filled.ContentCopy, R.string.copy) { copyMove(DestMode.COPY) }
-            SelAction(Icons.AutoMirrored.Filled.DriveFileMove, R.string.move) { copyMove(DestMode.MOVE) }
+            SelAction(Icons.Filled.ContentCopy, R.string.copy) { pickUp(move = false) }
+            SelAction(Icons.Filled.ContentCut, if (other?.state?.value?.location != null) R.string.move else R.string.cut) { pickUp(move = true) }
             SelAction(Icons.Filled.ShoppingBasket, R.string.to_basket) { val s = selected(); vm.clearSelection(); scope.launch { c.addToBasket(ctx, s) } }
             SelAction(Icons.Filled.Share, R.string.share) { val s = selected(); scope.launch { c.shareEntries(ctx, s) } }
             SelAction(Icons.Filled.Delete, R.string.to_trash) { trashSelected() }
+        } else if (isActive) clip?.let { held ->
+            PasteBar(held, canPaste = st.location != null && st.error == null) { st.location?.let { here -> c.paste(ctx, nav, held, here) } }
         }
     }
 

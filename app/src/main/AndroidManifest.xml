@@ -10,6 +10,9 @@
     <!-- The player library asks for this only to tune streaming. MoFile plays local files and never uses the network. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 
+    <!-- Opening the vault with a fingerprint. Android grants it without asking. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
     <!-- Package visibility for one app only: the owner's Jisr transfer app, checked before handing it files. -->
     <queries>
         <package android:name="net.iegy.jisr" />
@@ -24,6 +27,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:supportsRtl="true"
+        android:largeHeap="true"
         android:theme="@style/Theme.MoFile"
         android:enableOnBackInvokedCallback="true"
         tools:targetApi="36">
