@@ -86,7 +86,9 @@ android {
         generateLocaleConfig = true
     }
     packaging {
-        resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/versions/9/previous-compilation-data.bin")
+        resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/versions/9/previous-compilation-data.bin",
+            // Text files the encryption and archive libraries carry for desktop Java.
+            "META-INF/versions/**", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/DEPENDENCIES", "META-INF/maven/**", "org/bouncycastle/**.properties", "org/bouncycastle/**.bin*", "org/apache/commons/codec/language/**")
     }
     lint {
         abortOnError = true
