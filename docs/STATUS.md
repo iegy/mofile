@@ -12,6 +12,10 @@ Last updated: 2026-12-31 · version **1.0.0-beta4, build 6** (beta, not stable)
 | M5 Tools | Partial | ZIP and batch rename done. TalkBack, 200% font and a real tablet NOT RUN |
 | M6 Delivery | Partial | CI, signed release for direct install, docs. No reference-phone measurements, no upgrade test |
 
+## Build 6 (2026-12-31): vault, tabs, RAR and 7z
+- **Emulator** (Android 14, run 53037595011 on `2db29ad`): all 26 full-edition tests and the scoped ones passed, among them the whole life of a file in the vault, tabs with paste, and locked archives. The shrunk release build opened a RAR and a 7z, made a vault, and opened it with a fingerprint on the emulator's sensor.
+- **Not tested:** a real phone and its sensor, a vault with thousands of files or very large ones, RAR parts of real size, SD card.
+
 ## Build 5 (2026-12-31), the viewer
 - **Emulator** (Android 14, run 52991329897 on `9464a50`): all 8 screen-flow tests passed, one of them opening pictures, a video with subtitles, a song, a PDF, a broken PDF and old Arabic text. The shrunk release build played a clip.
 - The full set ran on `c8fbf47` (run 52986468217): everything passed but the new viewer test, which found that Trash inside the viewer lost the list. Fixed and rerun since.
