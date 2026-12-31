@@ -3,6 +3,8 @@ package net.iegy.mofile.data
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.media.ExifInterface
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.DocumentsContract
 import kotlinx.coroutines.Dispatchers
@@ -10,11 +12,15 @@ import kotlinx.coroutines.withContext
 import android.webkit.MimeTypeMap
 import net.iegy.mofile.core.backend.ErrorCode
 import net.iegy.mofile.core.backend.StorageResult
+import net.iegy.mofile.core.media.Cue
+import net.iegy.mofile.core.media.Subtitles
+import net.iegy.mofile.core.media.TextDecoding
 import net.iegy.mofile.core.model.AccessState
 import net.iegy.mofile.core.model.Entry
 import net.iegy.mofile.core.model.NodeRef
 import net.iegy.mofile.core.model.Source
 import net.iegy.mofile.core.model.SourceKind
+import net.iegy.mofile.core.naming.Category
 import net.iegy.mofile.core.naming.FileNames
 import net.iegy.mofile.core.util.Hashing
 import net.iegy.mofile.core.util.TextEdit
@@ -151,8 +157,48 @@ class FileActions(
                 n += r
             }
             val more = n > maxBytes
-            String(buf, 0, minOf(n, maxBytes), Charsets.UTF_8) to more
+            TextDecoding.decode(buf.copyOf(minOf(n, maxBytes))) to more
         }
+    }
+
+    /** Lines of the subtitle file next to a video, or nothing. */
+    suspend fun subtitles(video: Entry): List<Cue> = io {
+        val around = (video.parent?.let { list(it) } as? StorageResult.Ok)?.value ?: return@io emptyList()
+        val name = Subtitles.fileFor(video.name, around.filter { !it.isDirectory }.map { it.name }) ?: return@io emptyList()
+        textPreview(around.first { it.name == name }.ref, 2 * 1024 * 1024)?.let { Subtitles.parse(it.first) } ?: emptyList()
+    }
+
+    /** Size, length, date and camera, as far as the file itself says. */
+    suspend fun mediaFacts(e: Entry): MediaFacts = io {
+        val model = imageModel(e) ?: return@io MediaFacts()
+        val uri = if (model is File) Uri.fromFile(model) else model as Uri
+        runCatching {
+            when (FileNames.category(e.name, e.mime, e.isDirectory)) {
+                Category.IMAGE -> {
+                    val size = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, size) }
+                    val exif = runCatching { context.contentResolver.openInputStream(uri)?.use { ExifInterface(it) } }.getOrNull()
+                    val turned = exif?.getAttributeInt(ExifInterface.TAG_ORIENTATION, 0) in 5..8
+                    val (w, h) = if (turned) size.outHeight to size.outWidth else size.outWidth to size.outHeight
+                    MediaFacts(
+                        dimensions = if (w > 0 && h > 0) "\u200E$w × $h" else null,
+                        taken = exif?.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)?.let { Regex("^(\\d{4}):(\\d{2}):").replace(it, "$1-$2-") }?.let { "\u200E$it" },
+                        camera = listOfNotNull(exif?.getAttribute(ExifInterface.TAG_MAKE), exif?.getAttribute(ExifInterface.TAG_MODEL)).joinToString(" ").trim().ifEmpty { null },
+                    )
+                }
+                Category.VIDEO, Category.AUDIO -> {
+                    val r = MediaMetadataRetriever()
+                    try {
+                        r.setDataSource(context, uri)
+                        fun num(k: Int) = r.extractMetadata(k)?.toLongOrNull()
+                        val turned = num(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION) in setOf(90L, 270L)
+                        val w = num(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH); val h = num(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                        MediaFacts(if (w != null && h != null) "\u200E" + (if (turned) "$h × $w" else "$w × $h") else null, num(MediaMetadataRetriever.METADATA_KEY_DURATION))
+                    } finally { r.release() }
+                }
+                else -> MediaFacts()
+            }
+        }.getOrDefault(MediaFacts())
     }
 
     private fun readBounded(input: java.io.InputStream, limit: Int): ByteArray? = input.use {
@@ -249,6 +295,8 @@ class FileActions(
         null -> null
     }
 }
+
+data class MediaFacts(val dimensions: String? = null, val duration: Long? = null, val taken: String? = null, val camera: String? = null)
 
 const val EDIT_MAX_BYTES = 512 * 1024
 

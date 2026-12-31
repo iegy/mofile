@@ -144,7 +144,7 @@ fun LargeFilesScreen() {
                             FileRow(
                                 e, c.actions.imageModelSync(byId[e.ref.sourceId], e), selected = on, compact = false,
                                 subtitle = Fmt.size(ctx, e.size) + " · " + Fmt.shortDate(ctx, e.modified),
-                                onClick = { if (selected.isNotEmpty()) selected = if (on) selected - k else selected + k else c.openEntry(nav, e) { d -> c.openInBrowser(nav, d.ref) } },
+                                onClick = { if (selected.isNotEmpty()) selected = if (on) selected - k else selected + k else c.openEntry(nav, e, list) { d -> c.openInBrowser(nav, d.ref) } },
                                 onLongClick = { selected = if (on) selected - k else selected + k },
                                 trailing = { Checkbox(on, { selected = if (it) selected + k else selected - k }) },
                             )

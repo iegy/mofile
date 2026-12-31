@@ -1,193 +1,313 @@
 package net.iegy.mofile.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.WrapText
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import coil3.compose.AsyncImage
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import net.iegy.mofile.AppContainer
 import net.iegy.mofile.R
+import net.iegy.mofile.core.backend.StorageResult
+import net.iegy.mofile.core.media.Cue
 import net.iegy.mofile.core.model.Entry
 import net.iegy.mofile.core.naming.Category
 import net.iegy.mofile.core.naming.FileNames
-import net.iegy.mofile.ui.Fmt
+import net.iegy.mofile.data.EDIT_MAX_BYTES
 import net.iegy.mofile.ui.LocalC
 import net.iegy.mofile.ui.LocalNav
 import net.iegy.mofile.ui.Routes
 import net.iegy.mofile.ui.categoryIcon
-import net.iegy.mofile.ui.categoryLabel
+import net.iegy.mofile.ui.components.ConfirmDialog
 import net.iegy.mofile.ui.components.EmptyState
 import net.iegy.mofile.ui.components.InfoCard
 import net.iegy.mofile.ui.components.MoTopBar
 import net.iegy.mofile.ui.components.category
-import net.iegy.mofile.ui.openInBrowser
+import net.iegy.mofile.ui.deletePermanently
 import net.iegy.mofile.ui.shareEntries
+import net.iegy.mofile.ui.trashEntries
+import net.iegy.mofile.ui.viewer.ImagePage
+import net.iegy.mofile.ui.viewer.PdfDoc
+import net.iegy.mofile.ui.viewer.PdfPage
+import net.iegy.mofile.ui.viewer.PlayerCalls
+import net.iegy.mofile.ui.viewer.PlayerPage
+import net.iegy.mofile.ui.viewer.Properties
+import net.iegy.mofile.ui.viewer.TextPage
 
-private val TEXT_EXT = setOf("txt", "md", "json", "xml", "csv", "log", "ini", "cfg", "conf", "yml", "yaml", "kt", "java", "py", "js", "ts", "html", "htm", "css", "sh", "srt", "vtt", "properties", "gradle", "sql")
+private val PROSE_EXT = setOf("txt", "md", "srt", "vtt", "log", "csv")
+private val TEXT_EXT = PROSE_EXT + setOf("json", "xml", "ini", "cfg", "conf", "yml", "yaml", "kt", "java", "py", "js", "html", "htm", "css", "sh", "properties", "gradle", "sql", "ass")
 
-private fun isText(e: Entry): Boolean =
-    e.mime?.startsWith("text/") == true || FileNames.extension(e.name) in TEXT_EXT
+private fun isText(e: Entry): Boolean = e.mime?.startsWith("text/") == true || FileNames.extension(e.name) in TEXT_EXT
+private fun isPdf(e: Entry): Boolean = e.mime == "application/pdf" || FileNames.extension(e.name) == "pdf"
 
-/** S04: preview (image with zoom, bounded text) and properties; everything else opens through the system chooser. */
+/** Files that are looked through together: pictures with videos, and sounds with sounds. */
+private fun album(e: Entry): Int? = when (e.category()) { Category.IMAGE, Category.VIDEO -> 0; Category.AUDIO -> 1; else -> null }
+
+private tailrec fun Context.activity(): Activity? = this as? Activity ?: (this as? ContextWrapper)?.baseContext?.activity()
+
+private suspend fun AppContainer.openWith(ctx: Context, e: Entry) {
+    val apk = e.category() == Category.APK
+    // Android lets an app start an install only when it declares that permission, and only the full edition does.
+    if (apk && !access.fullFlavor) { ui.message.value = ctx.getString(R.string.apk_full_only); return }
+    val uri = actions.contentUri(e)
+    if (uri == null) { ui.message.value = ctx.getString(R.string.err_unavailable); return }
+    val view = actions.openIntent(e, uri)
+    runCatching { ctx.startActivity(if (apk) view else Intent.createChooser(view, ctx.getString(R.string.open_with))) }
+        .onFailure { ui.message.value = ctx.getString(R.string.err_no_app) }
+}
+
+/** S04: shows pictures, videos, sounds, PDF and text inside MoFile; anything else offers the apps that can open it. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ViewerScreen() {
     val c = LocalC.current
-    val nav = LocalNav.current
-    val ctx = LocalContext.current
-    val clip = LocalClipboardManager.current
-    val scope = rememberCoroutineScope()
     val e = c.ui.viewer.collectAsState().value
+    val list by c.ui.viewerList.collectAsState()
     if (e == null) {
         Scaffold(topBar = { MoTopBar("") }) { pad -> Column(Modifier.padding(pad)) { EmptyState(Icons.Filled.FolderOpen, stringResource(R.string.err_not_found)) } }
         return
     }
-    val cat = e.category()
-    var model by remember(e) { mutableStateOf<Any?>(null) }
+    var info by rememberSaveable { mutableStateOf(c.ui.viewerInfo.value && album(e) != null) }
+    val quiet = rememberSaveable { c.ui.viewerInfo.value }
+    LaunchedEffect(Unit) { c.ui.viewerInfo.value = false }
+    val group = album(e)
+    if (group != null) {
+        val items = remember(list, group) { list.filter { !it.isDirectory && album(it) == group }.takeIf { l -> l.any { it.ref == e.ref } } ?: listOf(e) }
+        Gallery(items, e, autoplay = !quiet, onInfo = { info = true })
+    } else Document(e, onInfo = { info = true })
+    if (info) ModalBottomSheet({ info = false }) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp)) { Properties(e) }
+    }
+}
+
+@Composable
+private fun MoreMenu(e: Entry, tint: Color, onInfo: () -> Unit) {
+    val c = LocalC.current
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton({ open = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more), tint = tint) }
+        DropdownMenu(open, { open = false }) {
+            DropdownMenuItem({ Text(stringResource(R.string.open_with)) }, { open = false; scope.launch { c.openWith(ctx, e) } })
+            DropdownMenuItem({ Text(stringResource(R.string.properties)) }, { open = false; onInfo() })
+        }
+    }
+}
+
+@Composable
+private fun Gallery(items: List<Entry>, start: Entry, autoplay: Boolean, onInfo: () -> Unit) {
+    val c = LocalC.current
+    val nav = LocalNav.current
+    val ctx = LocalContext.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val pager = rememberPagerState(items.indexOfFirst { it.ref == start.ref }.coerceAtLeast(0)) { items.size }
+    var bars by rememberSaveable { mutableStateOf(true) }
+    var lost by remember { mutableStateOf<Entry?>(null) }
+    // The file that was tapped plays by itself. A video reached by swiping waits for its play button; the next song does not.
+    val opened = remember { start.ref.key() }
+    val now = items[pager.settledPage.coerceIn(0, items.lastIndex)]
+    LaunchedEffect(now) { c.ui.viewer.value = now }
+
+    val window = remember(view) { view.context.activity()?.window }
+    val insets = remember(window) { window?.let { WindowCompat.getInsetsController(it, view) } }
+    DisposableEffect(insets) {
+        val light = Pair(insets?.isAppearanceLightStatusBars == true, insets?.isAppearanceLightNavigationBars == true)
+        insets?.isAppearanceLightStatusBars = false
+        insets?.isAppearanceLightNavigationBars = false
+        insets?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        onDispose {
+            insets?.show(WindowInsetsCompat.Type.systemBars())
+            insets?.isAppearanceLightStatusBars = light.first
+            insets?.isAppearanceLightNavigationBars = light.second
+            window?.context?.activity()?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+    LaunchedEffect(bars, insets) { if (bars) insets?.show(WindowInsetsCompat.Type.systemBars()) else insets?.hide(WindowInsetsCompat.Type.systemBars()) }
+    val audio = now.category() == Category.AUDIO
+    LaunchedEffect(audio) { if (audio) bars = true }
+
+    fun leave(e: Entry) {
+        val rest = items - e
+        if (rest.isEmpty()) nav.popBackStack() else c.ui.viewerList.value = rest
+    }
+    fun rotate() {
+        val a = window?.context?.activity() ?: return
+        a.requestedOrientation = if (a.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        HorizontalPager(pager, Modifier.fillMaxSize().testTag("viewer_pager"), key = { items[it].ref.key() }, pageSpacing = 16.dp) { i ->
+            val e = items[i]
+            val active = pager.settledPage == i
+            var model by remember(e) { mutableStateOf<Any?>(null) }
+            var failed by remember(e) { mutableStateOf(false) }
+            var cues by remember(e) { mutableStateOf<List<Cue>>(emptyList()) }
+            var wanted by remember(e) { mutableStateOf(e.category() == Category.AUDIO || autoplay && e.ref.key() == opened) }
+            val video = e.category() == Category.VIDEO
+            LaunchedEffect(e) { model = c.actions.imageModel(e) }
+            LaunchedEffect(e, active) { if (active && video && cues.isEmpty()) cues = c.actions.subtitles(e) }
+            val m = model
+            when {
+                failed -> CantShow(e, Color.White, R.string.viewer_cant_show) { scope.launch { c.openWith(ctx, e) } }
+                m == null -> {}
+                e.category() == Category.IMAGE -> ImagePage(m, e.name, active, { bars = !bars }, { failed = true })
+                active && wanted -> PlayerPage(
+                    e.ref.key(), m, e.name, video, autoplay || e.ref.key() != opened, bars, cues, c.ui.resume,
+                    PlayerCalls(
+                        toggleBars = { bars = !bars }, hideBars = { bars = false }, rotate = ::rotate,
+                        skip = { by -> (i + by).takeIf { it in items.indices }?.let { to -> { scope.launch { pager.animateScrollToPage(to) } } } },
+                        failed = { failed = true },
+                    ),
+                )
+                else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (video) {
+                        AsyncImage(m, e.name, Modifier.fillMaxSize())
+                        IconButton({ wanted = true }, Modifier.size(88.dp).testTag("viewer_play")) { Icon(Icons.Filled.PlayCircle, stringResource(R.string.player_play), Modifier.size(80.dp), tint = Color.White) }
+                    } else Icon(categoryIcon(Category.AUDIO), null, Modifier.size(96.dp), tint = Color.White.copy(alpha = 0.6f))
+                }
+            }
+        }
+        if (bars || audio) Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = Color.White) }
+            Column(Modifier.weight(1f)) {
+                Text(now.name, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                if (items.size > 1) Text("${pager.settledPage.coerceAtMost(items.lastIndex) + 1} / ${items.size}", Modifier.testTag("viewer_count"), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
+            }
+            IconButton({ scope.launch { c.shareEntries(ctx, listOf(now)) } }) { Icon(Icons.Filled.Share, stringResource(R.string.share), tint = Color.White) }
+            IconButton({
+                val e = now
+                c.scope.launch {
+                    val kept = c.trashEntries(ctx, listOf(e))
+                    if (kept.isNotEmpty()) lost = e else if (c.actions.stat(e.ref) !is StorageResult.Ok) scope.launch { leave(e) }
+                }
+            }, Modifier.testTag("viewer_trash")) { Icon(Icons.Filled.Delete, stringResource(R.string.to_trash), tint = Color.White) }
+            MoreMenu(now, Color.White, onInfo)
+        }
+    }
+    lost?.let { e ->
+        ConfirmDialog(
+            title = pluralStringResource(R.plurals.not_recoverable_title, 1, 1), body = stringResource(R.string.not_recoverable_body),
+            confirm = stringResource(R.string.delete_permanently), danger = true, onDismiss = { lost = null },
+        ) {
+            lost = null
+            c.scope.launch { c.deletePermanently(ctx, listOf(e)); if (c.actions.stat(e.ref) !is StorageResult.Ok) scope.launch { leave(e) } }
+        }
+    }
+}
+
+@Composable
+private fun Document(e: Entry, onInfo: () -> Unit) {
+    val c = LocalC.current
+    val nav = LocalNav.current
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember(e) { mutableStateOf(isPdf(e) || isText(e)) }
+    var pdf by remember(e) { mutableStateOf<PdfDoc?>(null) }
     var text by remember(e) { mutableStateOf<Pair<String, Boolean>?>(null) }
-    var textFailed by remember(e) { mutableStateOf(false) }
-    var location by remember(e) { mutableStateOf("") }
-    var hash by remember(e) { mutableStateOf<String?>(null) }
-    var hashJob by remember(e) { mutableStateOf<Job?>(null) }
-    var hashing by remember(e) { mutableStateOf(false) }
-    var cancelHash by remember(e) { mutableStateOf(false) }
     // Entries from search or recent files carry no permissions, so ask the storage before offering Edit.
     var editable by remember(e) { mutableStateOf<Entry?>(null) }
-
+    var night by rememberSaveable { mutableStateOf(false) }
+    var wrap by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(e) {
-        model = if (cat == Category.IMAGE || cat == Category.VIDEO) c.actions.imageModel(e) else null
-        e.parent?.let { p -> location = c.actions.breadcrumb(p).joinToString("/") { it.second } }
-        if (isText(e)) {
+        if (isPdf(e)) pdf = c.actions.imageModel(e)?.let { PdfDoc.open(ctx, it) }
+        else if (isText(e)) {
             text = c.actions.textPreview(e.ref)
-            textFailed = text == null
-            val fresh = (c.actions.stat(e.ref) as? net.iegy.mofile.core.backend.StorageResult.Ok)?.value
-            editable = fresh?.takeIf { it.caps.canWrite && (it.size ?: 0L) <= net.iegy.mofile.data.EDIT_MAX_BYTES && text != null }
+            val fresh = (c.actions.stat(e.ref) as? StorageResult.Ok)?.value
+            editable = fresh?.takeIf { it.caps.canWrite && (it.size ?: 0L) <= EDIT_MAX_BYTES && text != null }
         }
+        busy = false
     }
-
-    val isApk = cat == Category.APK
-    fun openWith() = scope.launch {
-        // Android lets an app start an install only when it declares that permission, and only the full edition does.
-        if (isApk && !c.access.fullFlavor) { c.ui.message.value = ctx.getString(R.string.apk_full_only); return@launch }
-        val uri = c.actions.contentUri(e)
-        if (uri == null) { c.ui.message.value = ctx.getString(R.string.err_unavailable); return@launch }
-        val view = c.actions.openIntent(e, uri)
-        val i = if (isApk) view else Intent.createChooser(view, ctx.getString(R.string.open_with))
-        runCatching { ctx.startActivity(i) }.onFailure { c.ui.message.value = ctx.getString(R.string.err_no_app) }
-    }
-
-    Scaffold(topBar = {
-        MoTopBar(e.name, actions = {
-            editable?.let { f ->
-                IconButton({ c.ui.editor.value = f; nav.navigate(Routes.EDITOR) }, Modifier.testTag("viewer_edit")) { Icon(Icons.Filled.Edit, stringResource(R.string.edit)) }
-            }
+    val actions: @Composable RowScope.() -> Unit = {
+        editable?.let { f -> IconButton({ c.ui.editor.value = f; nav.navigate(Routes.EDITOR) }, Modifier.testTag("viewer_edit")) { Icon(Icons.Filled.Edit, stringResource(R.string.edit)) } }
+        if (pdf != null) IconButton({ night = !night }) { Icon(if (night) Icons.Filled.LightMode else Icons.Filled.DarkMode, stringResource(R.string.pdf_night)) }
+        if (text != null) IconButton({ wrap = !wrap }) { Icon(Icons.AutoMirrored.Filled.WrapText, stringResource(R.string.text_wrap)) }
+        if (!e.isDirectory) {
             IconButton({ scope.launch { c.shareEntries(ctx, listOf(e)) } }) { Icon(Icons.Filled.Share, stringResource(R.string.share)) }
-            IconButton({ openWith() }) { Icon(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.open_with)) }
-        })
-    }) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState())) {
+            MoreMenu(e, MaterialTheme.colorScheme.onSurfaceVariant, onInfo)
+        }
+    }
+    Scaffold(topBar = { MoTopBar(e.name, actions = actions) }) { pad ->
+        Box(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding())) {
             when {
-                cat == Category.IMAGE && model != null -> ZoomableImage(model!!, e.name)
-                cat == Category.VIDEO && model != null -> Box(Modifier.fillMaxWidth().heightIn(max = 320.dp), contentAlignment = Alignment.Center) {
-                    AsyncImage(model, e.name, Modifier.fillMaxWidth())
-                }
-                text != null -> {
-                    val (t, more) = text!!
-                    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp).horizontalScroll(rememberScrollState())) {
-                        SelectionContainer { Text(t, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                busy -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                pdf != null -> PdfPage(pdf!!, night, c.scope)
+                text != null -> TextPage(text!!.first, text!!.second, FileNames.extension(e.name) !in PROSE_EXT, wrap)
+                else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+                    val note = when {
+                        e.isDirectory -> null
+                        e.category() == Category.APK -> R.string.apk_note
+                        isPdf(e) -> R.string.pdf_cant_open
+                        isText(e) -> R.string.viewer_cant_read
+                        else -> R.string.viewer_no_preview
                     }
-                    if (more) Text(stringResource(R.string.viewer_text_truncated), Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                else -> Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(categoryIcon(cat), null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text(stringResource(if (textFailed) R.string.viewer_cant_read else if (isApk) R.string.apk_note else R.string.viewer_no_preview), style = MaterialTheme.typography.bodyMedium)
-                    Button({ openWith() }) { Text(stringResource(if (isApk) R.string.apk_install else R.string.open_with)) }
-                }
-            }
-            InfoCard {
-                Text(stringResource(R.string.properties), style = MaterialTheme.typography.titleMedium)
-                Prop(stringResource(R.string.prop_name), e.name) {
-                    IconButton({ clip.setText(AnnotatedString(e.name)); c.ui.message.value = ctx.getString(R.string.copied) }) { Icon(Icons.Filled.ContentCopy, stringResource(R.string.copy_name)) }
-                }
-                Prop(stringResource(R.string.prop_location), location.ifEmpty { "…" }) {
-                    e.parent?.let { p -> IconButton({ c.openInBrowser(nav, p, e.ref.key(), fromSearch = true) }) { Icon(Icons.Filled.FolderOpen, stringResource(R.string.open_location)) } }
-                }
-                Prop(stringResource(R.string.prop_type), stringResource(categoryLabel(cat)) + " · " + c.actions.mimeOf(e))
-                if (!e.isDirectory) Prop(stringResource(R.string.prop_size), Fmt.size(ctx, e.size) + (e.size?.let { " (" + java.text.NumberFormat.getIntegerInstance().format(it) + " B)" } ?: ""))
-                Prop(stringResource(R.string.prop_modified), Fmt.date(ctx, e.modified))
-                if (!e.isDirectory) {
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    Text("SHA-256", style = MaterialTheme.typography.labelLarge)
-                    when {
-                        hash != null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                            SelectionContainer(Modifier.weight(1f)) { Text(hash!!, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
-                            IconButton({ clip.setText(AnnotatedString(hash!!)); c.ui.message.value = ctx.getString(R.string.copied) }) { Icon(Icons.Filled.ContentCopy, stringResource(R.string.copy)) }
-                        }
-                        hashing -> Column {
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
-                            TextButton({ cancelHash = true; hashJob?.cancel() }) { Text(stringResource(R.string.cancel)) }
-                        }
-                        else -> OutlinedButton({
-                            hashing = true; cancelHash = false
-                            hashJob = scope.launch {
-                                try {
-                                    val h = c.actions.sha256(e.ref) { cancelHash }
-                                    if (h == null && !cancelHash) c.ui.message.value = ctx.getString(R.string.err_io)
-                                    hash = h
-                                } finally { hashing = false }
-                            }
-                        }) { Text(stringResource(R.string.compute_sha256)) }
-                    }
+                    CantShow(e, MaterialTheme.colorScheme.onSurface, note, fill = false) { scope.launch { c.openWith(ctx, e) } }
+                    InfoCard { Properties(e) }
                 }
             }
         }
@@ -195,34 +315,16 @@ fun ViewerScreen() {
 }
 
 @Composable
-private fun Prop(label: String, value: String, action: (@Composable () -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            SelectionContainer { Text(value, style = MaterialTheme.typography.bodyMedium) }
-        }
-        action?.invoke()
-    }
-}
-
-@Composable
-private fun ZoomableImage(model: Any, description: String) {
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
-    Box(
-        Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 560.dp)
-            .pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    scale = (scale * zoom).coerceIn(1f, 6f)
-                    offset = if (scale == 1f) Offset.Zero else offset + pan
-                }
-            }
-            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { if (scale > 1f) { scale = 1f; offset = Offset.Zero } else scale = 2.5f }) },
-        contentAlignment = Alignment.Center,
+private fun CantShow(e: Entry, color: Color, note: Int?, fill: Boolean = true, open: () -> Unit) {
+    val cat = e.category()
+    Column(
+        (if (fill) Modifier.fillMaxSize() else Modifier.fillMaxWidth()).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     ) {
-        AsyncImage(
-            model, description,
-            Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
-        )
+        Icon(categoryIcon(cat), null, Modifier.size(72.dp), tint = if (fill) color else MaterialTheme.colorScheme.primary)
+        if (note != null) {
+            Text(stringResource(note), color = color, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            Button(open) { Text(stringResource(if (cat == Category.APK) R.string.apk_install else R.string.open_with)) }
+        }
     }
 }

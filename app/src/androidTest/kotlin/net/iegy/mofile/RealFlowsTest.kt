@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.LocaleList
 import android.util.Log
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
@@ -26,7 +27,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
@@ -239,6 +243,80 @@ class RealFlowsTest {
         val gfx = DeviceSupport.shell("dumpsys gfxinfo ${app.packageName}")
         val summary = gfx.lines().filter { l -> listOf("Total frames", "Janky frames", "percentile", "Slow UI", "Frame deadline missed").any { it in l } }.take(12)
         note("[big] gfxinfo:\n" + summary.joinToString("\n"))
+    }
+
+    private fun count(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().size
+    private fun textOf(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().firstOrNull()
+        ?.config?.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString("") { it.text } ?: ""
+    private fun swipeNext() { compose.onNodeWithTag("viewer_pager").performTouchInput { swipeLeft() }; compose.waitForIdle() }
+
+    /** Pictures by swiping, a video that really plays with its subtitles, a song, a PDF, old Arabic text, and Trash from the viewer. */
+    @Test fun viewer_showsEveryKind() {
+        val (d, ref) = seed()
+        val m = File(d, "Media").apply { mkdirs() }
+        pic(File(m, "a1.jpg"), Color.RED); pic(File(m, "a2.jpg"), Color.BLUE)
+        for (n in listOf("clip.mp4", "song.m4a")) inst.context.assets.open(n).use { i -> File(m, if (n == "clip.mp4") "b1.mp4" else n).outputStream().use { i.copyTo(it) } }
+        File(m, "b1.ar.srt").writeText("1\n00:00:00,000 --> 00:00:30,000\nترجمة عربية\n")
+        File(m, "old.txt").writeBytes("نص عربي قديم من ويندوز".toByteArray(java.nio.charset.Charset.forName("windows-1256")))
+        android.graphics.pdf.PdfDocument().run {
+            repeat(5) { i ->
+                val p = startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, i + 1).create())
+                p.canvas.drawText("Page ${i + 1}", 80f, 120f, android.graphics.Paint().apply { textSize = 48f }); finishPage(p)
+            }
+            File(m, "book.pdf").outputStream().use { writeTo(it) }; close()
+        }
+        File(m, "broken.pdf").writeText("not a pdf")
+        launch().use { sc ->
+            val vm = pane(sc, 0)
+            fun open(name: String) {
+                inst.runOnMainSync { vm.open(ref(m)) }
+                waitFor("list with $name") { compose.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithText(name).performClick()
+            }
+            fun back() { sc.onActivity { it.onBackPressedDispatcher.onBackPressed() }; compose.waitForIdle() }
+
+            open("a1.jpg")
+            waitFor("first picture") { textOf("viewer_count") == "1 / 3" }
+            shot("viewer-1-picture")
+            compose.onNodeWithTag("viewer_pager").performTouchInput { doubleClick(center) }
+            Thread.sleep(1200); shot("viewer-2-zoomed")
+            // Zoomed in, a drag moves the picture and does not turn the page.
+            compose.onNodeWithTag("viewer_pager").performTouchInput { swipe(center, center - androidx.compose.ui.geometry.Offset(60f, 0f)) }
+            compose.waitForIdle(); assertEquals("1 / 3", textOf("viewer_count"))
+            compose.onNodeWithTag("viewer_pager").performTouchInput { doubleClick(center) }
+            Thread.sleep(1200)
+            swipeNext(); waitFor("second picture") { textOf("viewer_count") == "2 / 3" }
+            swipeNext(); waitFor("video page") { count("viewer_play") == 1 }
+            assertEquals("a video reached by swiping waits", 0, count("player_time"))
+            compose.onNodeWithTag("viewer_play").performClick()
+            note("[viewer] video moving: ${waitFor("video plays") { textOf("player_time") >= "0:01" }}ms")
+            waitFor("subtitles") { compose.onAllNodesWithText("ترجمة عربية").fetchSemanticsNodes().isNotEmpty() }
+            shot("viewer-3-video")
+            back(); waitFor("back in the list") { count("viewer_pager") == 0 }
+
+            open("a2.jpg"); waitFor("picture to delete") { textOf("viewer_count") == "2 / 3" }
+            compose.onNodeWithTag("viewer_trash").performClick()
+            waitFor("in the trash") { !File(m, "a2.jpg").exists() }
+            waitFor("one fewer") { textOf("viewer_count").endsWith("/ 2") }
+            shot("viewer-4-trash")
+            back(); waitFor("back again") { count("viewer_pager") == 0 }
+
+            open("song.m4a"); note("[viewer] song moving: ${waitFor("song plays") { textOf("player_time") >= "0:01" }}ms")
+            shot("viewer-5-song"); back()
+
+            open("book.pdf"); waitFor("pdf") { compose.onAllNodesWithText("1 / 5").fetchSemanticsNodes().isNotEmpty() }
+            Thread.sleep(800); shot("viewer-6-pdf")
+            compose.onNodeWithTag("pdf").performTouchInput { swipeUp() }
+            waitFor("later page") { compose.onAllNodesWithText("1 / 5").fetchSemanticsNodes().isEmpty() }
+            compose.onNodeWithTag("pdf").performTouchInput { doubleClick(center) }
+            Thread.sleep(1200); shot("viewer-7-pdf-zoomed"); back()
+
+            open("broken.pdf"); waitFor("says it can't") { compose.onAllNodesWithText(app.getString(R.string.pdf_cant_open)).fetchSemanticsNodes().isNotEmpty() }
+            shot("viewer-8-broken"); back()
+
+            open("old.txt"); waitFor("old Arabic text") { compose.onAllNodesWithText("نص عربي قديم من ويندوز").fetchSemanticsNodes().isNotEmpty() }
+            shot("viewer-9-text")
+        }
     }
 
     /** Open a text file, tap Edit, change it, save; then leave with unsaved changes and discard. */

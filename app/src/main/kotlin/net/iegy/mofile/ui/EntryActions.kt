@@ -44,12 +44,12 @@ fun errorText(ctx: Context, code: ErrorCode?): String = ctx.getString(
     },
 )
 
-/** Folder → browse, ZIP → archive view, anything else → viewer/properties (which offers "open with"). */
-fun AppContainer.openEntry(nav: NavHostController, e: Entry, browse: (Entry) -> Unit) {
+/** Folder → browse, ZIP → archive view, anything else → viewer. [around] is the list it was tapped in. */
+fun AppContainer.openEntry(nav: NavHostController, e: Entry, around: List<Entry> = emptyList(), browse: (Entry) -> Unit) {
     when {
         e.isDirectory -> browse(e)
         FileNames.extension(e.name) == "zip" -> { ui.zip.value = e; nav.navigate(Routes.ZIP) }
-        else -> { ui.viewer.value = e; nav.navigate(Routes.VIEWER) }
+        else -> { ui.viewerList.value = around; ui.viewer.value = e; nav.navigate(Routes.VIEWER) }
     }
 }
 

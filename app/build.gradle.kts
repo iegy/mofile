@@ -15,7 +15,7 @@ fun gitShortSha(): String = try {
     out.toString().trim().takeIf { p.exitValue() == 0 && it.isNotEmpty() } ?: "nogit"
 } catch (e: Exception) { "nogit" }
 
-val appVersionName = "1.0.0-beta2"
+val appVersionName = "1.0.0-beta3"
 val shortSha = gitShortSha()
 
 android {
@@ -26,7 +26,7 @@ android {
         applicationId = "net.iegy.mofile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
+        versionCode = 5
         versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GIT_SHA", "\"$shortSha\"")
@@ -121,6 +121,8 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.coil.compose)
     implementation(libs.coil.video)
+    implementation(libs.coil.gif)
+    implementation(libs.androidx.media3.exoplayer)
     debugImplementation(libs.compose.ui.tooling)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.compose.bom))

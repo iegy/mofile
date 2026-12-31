@@ -48,4 +48,4 @@ JDK 17, Android SDK 36. CI: `.github/workflows/android.yml` (device tests run ma
 [STATUS](docs/STATUS.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [PRIVACY](docs/PRIVACY.md) · [TESTS](docs/TESTS.md) · [PERFORMANCE](docs/PERFORMANCE.md) · [PLAY-ACCESS](docs/PLAY-ACCESS.md) · [DECISIONS](docs/DECISIONS.md) · [THIRD-PARTY](docs/THIRD-PARTY.md) · [CHANGELOG](CHANGELOG.md)
 
 ### License
-No license has been chosen by the owner yet; all rights reserved until one is added. Third-party libraries keep their own licenses ([docs/THIRD-PARTY.md](docs/THIRD-PARTY.md)).
+© Mohammed Hussein, iegy.net. All rights reserved: the source code is private to its owner and may not be copied, changed or redistributed. Third-party libraries keep their own licenses ([docs/THIRD-PARTY.md](docs/THIRD-PARTY.md)).

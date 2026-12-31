@@ -33,6 +33,12 @@ class UiBus {
     /** Item to highlight after opening its location. */
     val highlight = MutableStateFlow<String?>(null)
     val viewer = MutableStateFlow<Entry?>(null)
+    /** The list [viewer] was opened from, in its order, for swiping to the next picture or song. */
+    val viewerList = MutableStateFlow<List<Entry>>(emptyList())
+    /** Open the viewer on the file's properties. */
+    val viewerInfo = MutableStateFlow(false)
+    /** Where each video or sound stopped, until the app is closed. */
+    val resume = HashMap<String, Long>()
     /** Text file open in the editor. */
     val editor = MutableStateFlow<Entry?>(null)
     val dest = MutableStateFlow<DestRequest?>(null)

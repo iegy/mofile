@@ -23,7 +23,7 @@
     <string name="licenses_body">بُني MoFile باستخدام هذه المكتبات، ولكل منها ترخيصها.</string>
     <string name="licenses_logo">الشعار والاسم</string>
     <string name="licenses_app">الكود المصدري لـ MoFile</string>
-    <string name="licenses_app_body">لم يختر المالك ترخيصًا بعد.</string>
+    <string name="licenses_app_body">خاص. © Mohammed Hussein | iegy.net، جميع الحقوق محفوظة.</string>
     <string name="nav_home">الرئيسية</string>
     <string name="nav_browse">تصفح</string>
     <string name="nav_space">المساحة</string>
@@ -603,4 +603,23 @@
         <item quantity="many">%s نتيجة</item>
         <item quantity="other">%s نتيجة</item>
     </plurals>
+    <string name="viewer_cant_show">MoFile لم يستطع عرض هذا الملف. قد يفتحه تطبيق آخر.</string>
+    <string name="player_play">تشغيل</string>
+    <string name="player_pause">إيقاف مؤقت</string>
+    <string name="player_previous">السابق</string>
+    <string name="player_next">التالي</string>
+    <string name="player_back10">رجوع 10 ثوانٍ</string>
+    <string name="player_forward10">تقديم 10 ثوانٍ</string>
+    <string name="player_subtitles">الترجمة</string>
+    <string name="player_rotate">تدوير الشاشة</string>
+    <string name="pdf_go_to">انتقال إلى صفحة</string>
+    <string name="pdf_go">انتقال</string>
+    <string name="pdf_night">صفحات داكنة</string>
+    <string name="pdf_cant_open">ملف PDF هذا تالف أو محمي بكلمة مرور.</string>
+    <string name="text_wrap">التفاف الأسطر</string>
+    <string name="prop_dimensions">الأبعاد</string>
+    <string name="prop_duration">المدة</string>
+    <string name="prop_taken">تاريخ الالتقاط</string>
+    <string name="prop_camera">الكاميرا</string>
+    <string name="internal_storage">التخزين الداخلي</string>
 </resources>

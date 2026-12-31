@@ -12,11 +12,37 @@ object QueryParser {
 
     private val typeWords: Map<String, Category> = buildMap {
         listOf("صور", "صوره", "الصور", "صورة", "photo", "photos", "image", "images", "pics", "pictures").forEach { put(norm(it), Category.IMAGE) }
-        listOf("فيديو", "فيديوهات", "الفيديوهات", "الفيديو", "فديو", "video", "videos", "movies").forEach { put(norm(it), Category.VIDEO) }
-        listOf("صوت", "صوتيات", "اغاني", "أغاني", "اغنيه", "تسجيل", "تسجيلات", "ريكورد", "audio", "music", "songs", "recordings").forEach { put(norm(it), Category.AUDIO) }
+        listOf("فيديو", "فيديوهات", "الفيديوهات", "الفيديو", "فديو", "فيديوات", "video", "videos", "vedio", "vedios", "movies").forEach { put(norm(it), Category.VIDEO) }
+        listOf("صوت", "صوتيات", "اغاني", "أغاني", "اغنيه", "موسيقى", "مزيكا", "تسجيل", "تسجيلات", "ريكورد", "audio", "music", "songs", "recordings").forEach { put(norm(it), Category.AUDIO) }
         listOf("مستندات", "مستند", "مستندات", "وثائق", "documents", "docs", "document").forEach { put(norm(it), Category.DOCUMENT) }
         listOf("مضغوط", "مضغوطات", "مضغوطه", "ارشيف", "أرشيف", "archives", "archive", "compressed").forEach { put(norm(it), Category.ARCHIVE) }
         listOf("تطبيقات", "برامج", "apk", "apks").forEach { put(norm(it), Category.APK) }
+    }
+
+    private val prefixes = listOf("وال", "بال", "ال")
+    private val suffixes = listOf("هم", "كم", "نا", "ها", "ي", "ك", "ه")
+
+    /**
+     * The kind of file a word asks for, also with "my/our/the" attached (صوري، فيديوهاتنا، بالصور) or one letter
+     * wrong, missing or swapped (فديوهات، vedio). Files that really have the word in their name are still found first.
+     */
+    internal fun typeOf(word: String): Category? {
+        typeWords[word]?.let { return it }
+        val stem = prefixes.firstOrNull { word.startsWith(it) && word.length - it.length >= 3 }?.let { word.removePrefix(it) } ?: word
+        typeWords[stem]?.let { return it }
+        for (s in suffixes) if (stem.endsWith(s) && stem.length - s.length >= 3) typeWords[stem.removeSuffix(s)]?.let { return it }
+        // Short words are one letter away from too many others to guess.
+        if (stem.length < 5) return null
+        return typeWords.entries.firstOrNull { it.key.length >= 5 && oneTypoApart(stem, it.key) }?.value
+    }
+
+    private fun oneTypoApart(a: String, b: String): Boolean {
+        val (s, l) = if (a.length <= b.length) a to b else b to a
+        if (l.length - s.length > 1) return false
+        val i = s.indices.firstOrNull { s[it] != l[it] } ?: return true
+        if (s.length < l.length) return s.substring(i) == l.substring(i + 1)
+        if (s.substring(i + 1) == l.substring(i + 1)) return true
+        return i + 1 < s.length && s[i] == l[i + 1] && s[i + 1] == l[i] && s.substring(i + 2) == l.substring(i + 2)
     }
 
     private val extensionWords = setOf("pdf", "zip", "docx", "doc", "xlsx", "pptx", "txt", "srt", "mp3", "mp4", "jpg", "jpeg", "png", "apk", "mkv", "m4a", "wav", "csv", "rar", "7z", "epub", "heic", "webp", "gif")
@@ -125,6 +151,7 @@ object QueryParser {
                 t in downloads -> { chips += Chip.PathHint("download"); i++; continue }
                 t in camera -> { chips += Chip.PathHint("dcim"); i++; continue }
                 t in fillers -> { i++; continue }
+                typeOf(t) != null -> { chips += Chip.Type(typeOf(t)!!); i++; continue }
             }
             chips += Chip.Name(t)
             i++

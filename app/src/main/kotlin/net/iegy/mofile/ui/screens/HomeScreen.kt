@@ -254,7 +254,7 @@ fun HomeScreen() {
                                 items(rows, key = { it.refKey }) { r ->
                                     val e = r.toEntry() ?: return@items
                                     RecentCard(e, c.actions.imageModelSync(byId[e.ref.sourceId], e), Modifier.animateItem()) {
-                                        c.openEntry(nav, e) { d -> c.openInBrowser(nav, d.ref) }
+                                        c.openEntry(nav, e, rows.mapNotNull { it.toEntry() }) { d -> c.openInBrowser(nav, d.ref) }
                                     }
                                 }
                             }

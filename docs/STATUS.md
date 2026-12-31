@@ -1,6 +1,6 @@
 # STATUS
 
-Last updated: 2026-12-31 · version **1.0.0-beta2, build 4** (beta, not stable)
+Last updated: 2026-12-31 · version **1.0.0-beta3, build 5** (beta, not stable)
 
 | Milestone | State | Evidence |
 |---|---|---|
@@ -47,7 +47,6 @@ What changed is in [CHANGELOG](../CHANGELOG.md). Tested on:
 - T01, T20, T21, T22, T24 not run; several others only at logic level (see TESTS.md).
 - Two panes and the quick switch were checked on the emulator only (a wide window made with `wm size`), not on a real tablet or a foldable; keyboard focus moving between panes is not tested.
 - Emulator screenshots are 320×640 (small AVD); phone and tablet screenshots from real hardware are still needed.
-- Repository license not chosen by the owner.
 
 ## Next step
 Install the debug APK on a phone and run T03, T06 and T10 by hand, then T01/T20/T21.

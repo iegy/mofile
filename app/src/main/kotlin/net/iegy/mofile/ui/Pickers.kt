@@ -16,11 +16,13 @@ import net.iegy.mofile.AppContainer
 import net.iegy.mofile.R
 import net.iegy.mofile.core.backend.StorageResult
 import net.iegy.mofile.core.model.Source
+import net.iegy.mofile.util.Locales
 
 /** Adds every storage volume as a local source while the full flavor holds all-files access. */
 suspend fun AppContainer.syncLocalRoots(): List<Source> {
     if (!access.fullFlavor || !access.allFilesGranted()) return emptyList()
-    return access.volumes().mapNotNull { sources.ensureLocalRoot(it.path, it.label) }
+    val own = Locales.wrap(app, settings.current.language).getString(R.string.internal_storage)
+    return access.volumes().mapNotNull { sources.ensureLocalRoot(it.path, it.label ?: own) }
 }
 
 /** SAF folder picker. Keeps only the flags the system actually granted. */

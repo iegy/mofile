@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0-beta3, build 5 — 2026-12-31 (beta, not stable)
+- **Pictures** fill the screen: swipe to the next one in the same list, pinch or double tap to zoom to full sharpness, animated GIF and WebP.
+- **Video player:** seek, 10 seconds back and forward (also by double tap), speed, screen rotation, subtitles from an SRT or VTT file next to the video, and it continues where it stopped while the app stays open.
+- **Audio player:** cover, title and artist, next and previous in the same list. It pauses when MoFile leaves the screen.
+- **PDF** inside the app: zoom, jump to a page, dark pages.
+- **Text** opens line by line, reads old Arabic Windows files, and wraps long lines (can be switched off).
+- **Properties** moved to their own sheet, with picture size, date taken, camera and media length.
+- **Trash** from inside the viewer, with undo.
+- **Search** understands common misspellings and possessives: «فديوهات»، «صوري»، «اغانينا», "vedio".
+- The phone's own storage is named in the app's language. The licence screen says the source code is private.
+
 ## 1.0.0-beta2, build 4 — 2026-12-31 (beta, not stable)
 Repairs after a full review. Includes everything from `fix/storage-integrity` (pull request 1).
 - **Your files:** copies, moves and extracted files keep their date (local storage; the system folder picker has no way to set it). A move writes the copy to the card before the original is deleted. A file caught by a crash on its way to the trash is found again, including ones lost by earlier builds.

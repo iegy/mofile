@@ -219,7 +219,7 @@ fun SearchScreen() {
                     FileRow(
                         e, c.actions.imageModelSync(byId[e.ref.sourceId], e), selected = false, compact = false,
                         subtitle = pathOf[e.ref.key()] ?: Fmt.size(ctx, e.size),
-                        onClick = { c.openEntry(nav, e) { c.openInBrowser(nav, it.ref, fromSearch = true) } },
+                        onClick = { c.openEntry(nav, e, results) { c.openInBrowser(nav, it.ref, fromSearch = true) } },
                         onLongClick = {},
                         trailing = {
                             e.parent?.let { p -> IconButton({ c.openInBrowser(nav, p, e.ref.key(), fromSearch = true) }) { Icon(Icons.Filled.FolderOpen, stringResource(R.string.open_location)) } }

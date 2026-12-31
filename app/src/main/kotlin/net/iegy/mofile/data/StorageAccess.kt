@@ -13,7 +13,8 @@ import androidx.core.content.ContextCompat
 import net.iegy.mofile.BuildConfig
 import java.io.File
 
-data class Volume(val path: String, val label: String, val removable: Boolean)
+/** [label] is null for the phone's own storage, which the app names in its own language. */
+data class Volume(val path: String, val label: String?, val removable: Boolean)
 
 /** All-files / legacy access for the "full" flavor. The scoped flavor always answers false. */
 class StorageAccess(private val context: Context) {
@@ -48,12 +49,12 @@ class StorageAccess(private val context: Context) {
             for (v in sm.storageVolumes) {
                 if (v.state != Environment.MEDIA_MOUNTED) continue
                 val dir = v.directory ?: continue
-                out += Volume(dir.absolutePath, v.getDescription(context), v.isRemovable)
+                out += Volume(dir.absolutePath, if (v.isPrimary) null else v.getDescription(context), v.isRemovable)
             }
         } else {
             @Suppress("DEPRECATION")
             val primary = Environment.getExternalStorageDirectory()
-            out += Volume(primary.absolutePath, "Internal storage", false)
+            out += Volume(primary.absolutePath, null, false)
             // Secondary volumes: app-specific dirs reveal their mount roots.
             context.getExternalFilesDirs(null).drop(1).filterNotNull().forEach { f ->
                 val root = f.absolutePath.substringBefore("/Android/")

@@ -35,6 +35,9 @@ object ZipNames {
         return sb.toString()
     }
 
+    /** Text from older Arabic Windows programs. */
+    fun fromCp1256(b: ByteArray): String = decode(b, CP1256)
+
     /** Share of the non-ASCII characters that are Arabic letters or marks. */
     private fun arabicShare(names: List<ByteArray>, table: String): Double {
         var arabic = 0

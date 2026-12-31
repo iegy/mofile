@@ -272,7 +272,8 @@ private val LIBRARIES = listOf(
     "Kotlin, kotlinx.coroutines" to "Apache License 2.0 · JetBrains",
     "AndroidX (Core, Activity, Lifecycle, Navigation, Room, DocumentFile, DataStore)" to "Apache License 2.0 · Google / AOSP",
     "Jetpack Compose, Material 3, Material Icons" to "Apache License 2.0 · Google / AOSP",
-    "Coil 3 (coil-compose, coil-video)" to "Apache License 2.0 · Coil contributors",
+    "AndroidX Media3 (ExoPlayer)" to "Apache License 2.0 · Google / AOSP",
+    "Coil 3 (coil-compose, coil-video, coil-gif)" to "Apache License 2.0 · Coil contributors",
     "Okio" to "Apache License 2.0 · Square",
 )
 

@@ -7,6 +7,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- The player library asks for this only to tune streaming. MoFile plays local files and never uses the network. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+
     <!-- Package visibility for one app only: the owner's Jisr transfer app, checked before handing it files. -->
     <queries>
         <package android:name="net.iegy.jisr" />

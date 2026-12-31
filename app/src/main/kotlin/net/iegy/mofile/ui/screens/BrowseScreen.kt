@@ -256,7 +256,7 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
                         val sel = selected()
                         if (sel.size == 1) {
                             DropdownMenuItem({ Text(stringResource(R.string.rename)) }, { selMenu = false; renaming = sel.first() })
-                            DropdownMenuItem({ Text(stringResource(R.string.properties)) }, { selMenu = false; c.ui.viewer.value = sel.first(); vm.clearSelection(); nav.navigate(Routes.VIEWER) })
+                            DropdownMenuItem({ Text(stringResource(R.string.properties)) }, { selMenu = false; c.ui.viewer.value = sel.first(); c.ui.viewerList.value = emptyList(); c.ui.viewerInfo.value = true; vm.clearSelection(); nav.navigate(Routes.VIEWER) })
                             if (sel.first().isDirectory) DropdownMenuItem({ Text(stringResource(R.string.pin_folder)) }, { selMenu = false; scope.launch { c.pinFolder(ctx, sel.first()) }; vm.clearSelection() })
                         }
                         if (sel.size > 1) DropdownMenuItem({ Text(stringResource(R.string.batch_rename)) }, {
@@ -359,7 +359,7 @@ fun BrowserPane(vm: BrowserVm, isActive: Boolean, other: BrowserVm?, wide: Boole
                     val compact = prefs.density == Density.COMPACT
                     val onClick: (Entry) -> Unit = { e ->
                         onActivate()
-                        if (selecting) vm.toggle(e) else c.openEntry(nav, e) { vm.open(it.ref) }
+                        if (selecting) vm.toggle(e) else c.openEntry(nav, e, list) { vm.open(it.ref) }
                     }
                     val onLong: (Entry) -> Unit = { e -> onActivate(); if (selecting) vm.rangeTo(e, list) else vm.toggle(e) }
                     if (prefs.grid) {

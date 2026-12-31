@@ -25,7 +25,7 @@
     <string name="licenses_body">MoFile is built with these libraries. Each keeps its own license.</string>
     <string name="licenses_logo">Logo and name</string>
     <string name="licenses_app">MoFile source code</string>
-    <string name="licenses_app_body">License not chosen yet by the owner.</string>
+    <string name="licenses_app_body">Private. © Mohammed Hussein, iegy.net. All rights reserved.</string>
     <string name="nav_home">Home</string>
     <string name="nav_browse">Browse</string>
     <string name="nav_space">Space</string>
@@ -517,4 +517,23 @@
         <item quantity="one">%s result</item>
         <item quantity="other">%s results</item>
     </plurals>
+    <string name="viewer_cant_show">MoFile couldn\'t show this file. Another app may be able to.</string>
+    <string name="player_play">Play</string>
+    <string name="player_pause">Pause</string>
+    <string name="player_previous">Previous</string>
+    <string name="player_next">Next</string>
+    <string name="player_back10">Back 10 seconds</string>
+    <string name="player_forward10">Forward 10 seconds</string>
+    <string name="player_subtitles">Subtitles</string>
+    <string name="player_rotate">Rotate screen</string>
+    <string name="pdf_go_to">Go to page</string>
+    <string name="pdf_go">Go</string>
+    <string name="pdf_night">Dark pages</string>
+    <string name="pdf_cant_open">This PDF is damaged or protected with a password.</string>
+    <string name="text_wrap">Wrap lines</string>
+    <string name="prop_dimensions">Dimensions</string>
+    <string name="prop_duration">Length</string>
+    <string name="prop_taken">Taken</string>
+    <string name="prop_camera">Camera</string>
+    <string name="internal_storage">Internal storage</string>
 </resources>
