@@ -43,8 +43,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavHostController
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import net.iegy.mofile.AppContainer
 import net.iegy.mofile.R
 import net.iegy.mofile.core.model.Entry
@@ -69,7 +71,7 @@ suspend fun AppContainer.paste(ctx: Context, nav: NavHostController, clip: Clip,
     ui.clip.compareAndSet(clip, null)
     if (!simple) {
         ui.dest.value = DestRequest(if (clip.move) DestMode.MOVE else DestMode.COPY, refs, presetDest = dest)
-        nav.navigate(Routes.DEST)
+        withContext(Dispatchers.Main) { nav.navigate(Routes.DEST) }
         return
     }
     ops.submit(engine.enqueue(plan, ConflictPolicy.KEEP_BOTH, emptyMap(), settings.current.verifyFull), announce = true)

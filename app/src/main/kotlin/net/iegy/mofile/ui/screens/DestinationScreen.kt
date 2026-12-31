@@ -92,7 +92,11 @@ fun DestinationScreen() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val req by c.ui.dest.collectAsState()
-    val r = req ?: run { LaunchedEffect(Unit) { nav.popBackStack() }; return }
+    val r = req ?: run {
+        // Also reached while this screen fades out after closing itself: closing again would take the folder behind it too.
+        LaunchedEffect(Unit) { if (nav.currentDestination?.route == Routes.DEST) nav.popBackStack() }
+        return
+    }
     val sources by c.sources.sources.collectAsState(initial = emptyList())
     val prefs by c.settings.prefs.collectAsState()
 
