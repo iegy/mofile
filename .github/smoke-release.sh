@@ -24,10 +24,25 @@ adb shell am start -W -n $pkg/.MainActivity; sleep 6
 adb exec-out screencap -p > screens/release/first.png
 adb shell input swipe 160 500 160 80 300; sleep 2
 tap "Later" || { adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | sort -u; exit 1; }
-for r in browse search space large trash basket ops favorites settings about; do
-  adb shell am start -W -n $pkg/.MainActivity --es route $r; sleep 3
+# Something to list: a picture, an archive and a text file.
+adb push screens/release/first.png /sdcard/Download/smoke.png
+adb push smoke.apk /sdcard/Download/smoke.apk
+adb shell 'echo hello > "/sdcard/Download/camera list.txt"'
+alive() { adb shell pidof $pkg >/dev/null || { echo "release build closed on $1"; adb logcat -d -b crash | tail -60; exit 1; }; }
+for r in home browse search large trash basket ops favorites space settings about licenses; do
+  # -S starts the app fresh: a running one only comes to the front and ignores the route.
+  if [ $r = home ]; then adb shell am start -S -W -n $pkg/.MainActivity; else adb shell am start -S -W -n $pkg/.MainActivity --es route $r; fi
+  sleep 4
   adb exec-out screencap -p > screens/release/$r.png
-  adb shell pidof $pkg >/dev/null || { echo "release build closed on $r"; adb logcat -d -b crash | tail -60; exit 1; }
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  home=no; adb shell cat /sdcard/ui.xml | grep -q "Your files, in order" && home=yes
+  if [ $r = home ] && [ $home = no ] || [ $r != home ] && [ $home = yes ]; then echo "$r did not open"; exit 1; fi
+  alive $r
 done
+adb shell am start -S -W -n $pkg/.MainActivity; sleep 5
+tap "Images"; sleep 2; adb exec-out screencap -p > screens/release/category.png; alive category
+tap "smoke.png"; sleep 2; adb exec-out screencap -p > screens/release/viewer.png; alive viewer
+adb shell input keyevent BACK; sleep 3; adb exec-out screencap -p > screens/release/back.png
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -q "smoke.png" || { echo "going back lost the search"; exit 1; }
 if adb logcat -d -b crash | grep -q $pkg; then adb logcat -d -b crash | tail -60; exit 1; fi
 echo "release smoke test passed"
