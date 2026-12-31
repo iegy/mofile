@@ -1,5 +1,7 @@
-package net.iegy.mofile.data
+package net.iegy.mofile.storage.engine
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import net.iegy.mofile.core.backend.ErrorCode
 import net.iegy.mofile.core.backend.StorageBackend
 import net.iegy.mofile.core.backend.StorageResult
@@ -9,11 +11,11 @@ import net.iegy.mofile.core.model.NodeRef
 import net.iegy.mofile.core.naming.FileNames
 import net.iegy.mofile.core.util.safeAdd
 import net.iegy.mofile.core.zip.ZipBudget
+import net.iegy.mofile.core.zip.ZipDirectory
 import net.iegy.mofile.core.zip.ZipGuard
+import net.iegy.mofile.core.zip.ZipInfo
 import net.iegy.mofile.core.zip.ZipLimits
 import net.iegy.mofile.core.zip.ZipPathCheck
-import net.iegy.mofile.storage.engine.OperationEngine
-import net.iegy.mofile.storage.repo.SourceRepository
 import java.io.InputStream
 import java.util.UUID
 import java.util.zip.ZipEntry
@@ -25,16 +27,18 @@ data class ZipItem(val path: String, val size: Long?, val isDir: Boolean, val re
 data class ZipListing(val items: List<ZipItem>, val unsupported: Boolean, val truncated: Boolean)
 data class ZipOutcome(val ok: Boolean, val code: ErrorCode? = null, val result: Entry? = null, val written: Int = 0, val rejected: List<String> = emptyList())
 
-/** ZIP create, browse and selective extract (spec §5). Originals are never deleted. */
+/**
+ * ZIP create, browse and selective extract (spec §5). Originals are never deleted. It takes no lane: it only ever
+ * writes a new file or a new folder of its own, so it can run beside a copy.
+ */
 class ZipTools(
-    private val sources: SourceRepository,
-    private val engine: OperationEngine,
+    private val sources: SourceAccess,
     private val limits: ZipLimits = ZipLimits(),
 ) {
     private suspend fun backendFor(ref: NodeRef): StorageBackend? {
-        val s = sources.get(ref.sourceId) ?: return null
-        if (sources.checkAccess(s) != AccessState.GRANTED) return null
-        return sources.backend(s)
+        val s = sources.source(ref.sourceId) ?: return null
+        if (sources.accessOf(s) != AccessState.GRANTED) return null
+        return sources.backendFor(s)
     }
 
     private fun uniqueName(b: StorageBackend, dir: NodeRef, wanted: String): String? {
@@ -48,21 +52,21 @@ class ZipTools(
         archiveName: String,
         onBytes: (Long) -> Unit,
         cancelled: () -> Boolean,
-    ): ZipOutcome = engine.exclusive {
-        val db = backendFor(destDir) ?: return@exclusive ZipOutcome(false, ErrorCode.ACCESS_DENIED)
-        val finalName = uniqueName(db, destDir, if (archiveName.endsWith(".zip", true)) archiveName else "$archiveName.zip")
-            ?: return@exclusive ZipOutcome(false, ErrorCode.IO)
+    ): ZipOutcome = withContext(Dispatchers.IO) {
+        val db = backendFor(destDir) ?: return@withContext ZipOutcome(false, ErrorCode.ACCESS_DENIED)
+        var finalName = uniqueName(db, destDir, if (archiveName.endsWith(".zip", true)) archiveName else "$archiveName.zip")
+            ?: return@withContext ZipOutcome(false, ErrorCode.IO)
         val tmpName = ".mofile-tmp-" + UUID.randomUUID().toString().take(8) + "-" + finalName
         val tmp = when (val r = db.createExclusive(destDir, tmpName, "application/zip", directory = false, assumeAbsent = true)) {
             is StorageResult.Ok -> r.value
-            is StorageResult.Failure -> return@exclusive ZipOutcome(false, r.code)
-            is StorageResult.Unsupported -> return@exclusive ZipOutcome(false, ErrorCode.UNAVAILABLE)
+            is StorageResult.Failure -> return@withContext ZipOutcome(false, r.code)
+            is StorageResult.Unsupported -> return@withContext ZipOutcome(false, ErrorCode.UNAVAILABLE)
         }
         var ok = false
         var count = 0
         var code: ErrorCode? = null
         try {
-            val out = (db.openWrite(tmp.ref) as? StorageResult.Ok)?.value ?: return@exclusive ZipOutcome(false, ErrorCode.IO)
+            val out = (db.openWrite(tmp.ref) as? StorageResult.Ok)?.value ?: run { db.delete(tmp.ref); return@withContext ZipOutcome(false, ErrorCode.IO) }
             ZipOutputStream(out.buffered()).use { zos ->
                 var bytes = 0L
                 suspend fun add(b: StorageBackend, e: Entry, prefix: String) {
@@ -107,17 +111,38 @@ class ZipTools(
         }
         if (!ok) {
             db.delete(tmp.ref) // our own partial output only
-            return@exclusive ZipOutcome(false, code)
+            return@withContext ZipOutcome(false, code)
         }
-        val final = when (val r = db.rename(tmp.ref, finalName)) {
+        var renamed = db.rename(tmp.ref, finalName)
+        if (renamed is StorageResult.Failure && renamed.code == ErrorCode.ALREADY_EXISTS) { // taken while we were packing
+            finalName = uniqueName(db, destDir, finalName) ?: finalName
+            renamed = db.rename(tmp.ref, finalName)
+        }
+        val final = when (val r = renamed) {
             is StorageResult.Ok -> r.value
-            else -> tmp
+            is StorageResult.Unsupported -> tmp
+            // The working name is hidden: calling this "done" would leave an archive the person can't see.
+            is StorageResult.Failure -> { db.delete(tmp.ref); return@withContext ZipOutcome(false, r.code) }
         }
         ZipOutcome(true, result = final, written = count)
     }
 
-    suspend fun list(zip: Entry): ZipListing {
-        val b = backendFor(zip.ref) ?: return ZipListing(emptyList(), true, false)
+    private fun directory(b: StorageBackend, zip: NodeRef): List<ZipInfo>? =
+        (b.openChannel(zip) as? StorageResult.Ok)?.value?.use { ZipDirectory.read(it) }
+
+    suspend fun list(zip: Entry): ZipListing = withContext(Dispatchers.IO) {
+        val b = backendFor(zip.ref) ?: return@withContext ZipListing(emptyList(), true, false)
+        directory(b, zip.ref)?.let { all ->
+            val items = all.take(limits.maxEntries).map {
+                ZipItem(it.name.trimEnd('/'), it.size, it.isDirectory, (ZipGuard.check(it.name, limits) as? ZipPathCheck.Rejected)?.reason)
+            }
+            return@withContext ZipListing(items, all.any { it.encrypted }, all.size > items.size)
+        }
+        streamList(b, zip)
+    }
+
+    /** Reads the whole archive. Only for providers that can't jump to the end of a file. */
+    private fun streamList(b: StorageBackend, zip: Entry): ZipListing {
         val ins = (b.openRead(zip.ref) as? StorageResult.Ok)?.value ?: return ZipListing(emptyList(), true, false)
         val items = ArrayList<ZipItem>()
         var unsupported = false
@@ -149,17 +174,30 @@ class ZipTools(
         folderName: String,
         onBytes: (Long) -> Unit,
         cancelled: () -> Boolean,
-    ): ZipOutcome = engine.exclusive {
-        val src = backendFor(zip.ref) ?: return@exclusive ZipOutcome(false, ErrorCode.ACCESS_DENIED)
-        val db = backendFor(destParent) ?: return@exclusive ZipOutcome(false, ErrorCode.ACCESS_DENIED)
-        val name = uniqueName(db, destParent, folderName) ?: return@exclusive ZipOutcome(false, ErrorCode.IO)
+    ): ZipOutcome = withContext(Dispatchers.IO) {
+        val src = backendFor(zip.ref) ?: return@withContext ZipOutcome(false, ErrorCode.ACCESS_DENIED)
+        val db = backendFor(destParent) ?: return@withContext ZipOutcome(false, ErrorCode.ACCESS_DENIED)
+        // Everything that can be known up front is checked before a single file is written.
+        val dir = directory(src, zip.ref)
+        fun wanted(path: String) = selected == null || selected.any { path == it || path.startsWith("$it/") }
+        if (dir != null) {
+            if (dir.any { it.encrypted }) return@withContext ZipOutcome(false, ErrorCode.UNAVAILABLE)
+            val need = dir.filter { wanted(it.name.trimEnd('/')) }.fold(0L) { a, x -> safeAdd(a, x.size) }
+            if (dir.size > limits.maxEntries || need > limits.maxTotalBytes) return@withContext ZipOutcome(false, ErrorCode.TOO_LARGE)
+            val free = db.freeSpace(destParent)
+            if (free != null && free < need) return@withContext ZipOutcome(false, ErrorCode.NO_SPACE)
+        }
+        val realName = dir?.associate { it.streamName to it.name }
+        val name = uniqueName(db, destParent, folderName) ?: return@withContext ZipOutcome(false, ErrorCode.IO)
         val root = when (val r = db.createExclusive(destParent, name, null, directory = true)) {
             is StorageResult.Ok -> r.value
-            is StorageResult.Failure -> return@exclusive ZipOutcome(false, r.code)
-            is StorageResult.Unsupported -> return@exclusive ZipOutcome(false, ErrorCode.UNAVAILABLE)
+            is StorageResult.Failure -> return@withContext ZipOutcome(false, r.code)
+            is StorageResult.Unsupported -> return@withContext ZipOutcome(false, ErrorCode.UNAVAILABLE)
         }
         val dirs = HashMap<String, NodeRef>()
         dirs[""] = root.ref
+        // Names used so far in each folder. The root is new and ours, so nothing has to be listed again per file.
+        val used = HashMap<String, MutableSet<String>>()
         val budget = ZipBudget(limits)
         val rejected = ArrayList<String>()
         var written = 0
@@ -171,12 +209,8 @@ class ZipTools(
                 val next = if (cur.isEmpty()) seg else "$cur/$seg"
                 val known = dirs[next.lowercase()]
                 ref = if (known != null) known else {
-                    val existing = (db.findChild(ref, seg) as? StorageResult.Ok)?.value
-                    val d = when {
-                        existing != null && existing.isDirectory -> existing.ref
-                        existing != null -> return null
-                        else -> (db.createExclusive(ref, seg, null, directory = true) as? StorageResult.Ok)?.value?.ref ?: return null
-                    }
+                    if (!used.getOrPut(cur.lowercase()) { HashSet() }.add(seg.lowercase())) return null // a file has this name
+                    val d = (db.createExclusive(ref, seg, null, directory = true, assumeAbsent = true) as? StorageResult.Ok)?.value?.ref ?: return null
                     dirs[next.lowercase()] = d
                     d
                 }
@@ -184,25 +218,29 @@ class ZipTools(
             }
             return ref
         }
-        val ins: InputStream = (src.openRead(zip.ref) as? StorageResult.Ok)?.value ?: return@exclusive ZipOutcome(false, ErrorCode.IO, root)
+        val ins: InputStream = (src.openRead(zip.ref) as? StorageResult.Ok)?.value ?: return@withContext ZipOutcome(false, ErrorCode.IO, root)
         try {
-            ZipInputStream(ins.buffered()).use { z ->
+            // With the directory at hand names are matched byte for byte, so an old code page can't break reading.
+            (if (realName != null) ZipInputStream(ins.buffered(), Charsets.ISO_8859_1) else ZipInputStream(ins.buffered())).use { z ->
                 var bytes = 0L
                 while (true) {
                     if (cancelled()) { code = ErrorCode.CANCELLED; break }
                     val e = z.nextEntry ?: break
                     if (!budget.onEntry()) { code = ErrorCode.TOO_LARGE; break }
-                    val path = e.name.trimEnd('/')
-                    if (selected != null && selected.none { path == it || path.startsWith("$it/") }) continue
-                    when (val c = ZipGuard.check(e.name, limits)) {
+                    val entryName = realName?.get(e.name) ?: e.name
+                    val path = entryName.trimEnd('/')
+                    if (!wanted(path)) continue
+                    when (val c = ZipGuard.check(entryName, limits)) {
                         is ZipPathCheck.Rejected -> { rejected += path; continue }
                         is ZipPathCheck.Ok -> {
                             if (c.isDirectory) { if (dirFor(c.segments) == null) rejected += path; continue }
                             val parent = dirFor(c.segments.dropLast(1))
                             if (parent == null) { rejected += path; continue }
-                            val leaf = uniqueName(db, parent, c.segments.last())
+                            val names = used.getOrPut(c.segments.dropLast(1).joinToString("/").lowercase()) { HashSet() }
+                            val leaf = FileNames.keepBothName(c.segments.last()) { it.lowercase() in names }
                             if (leaf == null) { rejected += path; continue }
-                            val f = (db.createExclusive(parent, leaf, FileNames.guessMime(leaf), directory = false) as? StorageResult.Ok)?.value
+                            names += leaf.lowercase()
+                            val f = (db.createExclusive(parent, leaf, FileNames.guessMime(leaf), directory = false, assumeAbsent = true) as? StorageResult.Ok)?.value
                             if (f == null) { rejected += path; continue }
                             val out = (db.openWrite(f.ref) as? StorageResult.Ok)?.value
                             if (out == null) { rejected += path; continue }
@@ -221,6 +259,7 @@ class ZipTools(
                             }
                             if (over) { db.delete(f.ref); code = ErrorCode.TOO_LARGE; break }
                             if (cancelled()) { db.delete(f.ref); code = ErrorCode.CANCELLED; break }
+                            e.time.takeIf { it > 0 }?.let { db.setModified(f.ref, it) }
                             written++
                         }
                     }

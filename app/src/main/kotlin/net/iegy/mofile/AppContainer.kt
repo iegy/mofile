@@ -40,7 +40,7 @@ class AppContainer(val app: Application) {
     val ops = OpsController(app, this)
 
     val ui = UiBus()
-    val zipTools = net.iegy.mofile.data.ZipTools(sources, engine)
+    val zipTools = net.iegy.mofile.storage.engine.ZipTools(sources)
     val archives = net.iegy.mofile.data.ArchiveJobs(scope, zipTools)
     val renameTools = net.iegy.mofile.data.RenameTools(sources, engine)
     val spaceTools = net.iegy.mofile.data.SpaceTools(db, sources)

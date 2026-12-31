@@ -3,7 +3,7 @@ package net.iegy.mofile.core.zip
 import net.iegy.mofile.core.util.Units
 
 data class ZipLimits(
-    val maxEntries: Int = 10_000,
+    val maxEntries: Int = 100_000,
     val maxDepth: Int = 32,
     val maxTotalBytes: Long = 4L * Units.GIB,
 )

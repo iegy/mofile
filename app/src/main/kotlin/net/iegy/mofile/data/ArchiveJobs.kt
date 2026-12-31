@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import net.iegy.mofile.core.model.Entry
 import net.iegy.mofile.core.model.NodeRef
+import net.iegy.mofile.storage.engine.ZipOutcome
+import net.iegy.mofile.storage.engine.ZipTools
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 

@@ -37,7 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import net.iegy.mofile.R
-import net.iegy.mofile.data.ZipListing
+import net.iegy.mofile.storage.engine.ZipListing
 import net.iegy.mofile.ui.DestMode
 import net.iegy.mofile.ui.DestRequest
 import net.iegy.mofile.ui.Fmt
@@ -101,7 +101,7 @@ fun ZipBrowseScreen() {
                         Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                items(l.items, key = { it.path }) { item ->
+                items(l.items) { item -> // no key: an archive may hold the same path twice
                     val ok = item.rejected == null && !item.isDir
                     ListItem(
                         headlineContent = { Text(item.path, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) },
