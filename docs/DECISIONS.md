@@ -16,4 +16,8 @@
 | 2026-12-31 | Own reader for the ZIP directory | `ZipInputStream` reads the whole archive to list it and fails on names in old code pages; `ZipFile` needs a path and hides the password flag. |
 | 2026-12-31 | One owner signing key, kept outside the repository | CI reads it from four `MOFILE_*` secrets. Without them builds are signed with a throwaway key, as before. |
 | 2026-12-31 | Source code is private, all rights reserved | The owner's decision; replaces "license not chosen" of 2026-12-14. |
+| 2026-12-31 | The vault is a folder of encrypted files in shared storage | It must outlive the app: a private folder disappears with an uninstall and takes the files along. Without the password it is noise to anyone who copies it. |
+| 2026-12-31 | Losing both the password and the recovery key loses the files | Any other way in would also be a way in for others. The person is told before the vault is made. |
+| 2026-12-31 | The fingerprint key lives in Android Keystore, bound to a strong biometric | The fingerprint really unlocks the key. It is not just a screen in front of an open vault. |
+| 2026-12-31 | junrar and Commons Compress for RAR and 7z | Pure Java, so no native code per processor, and they read passwords. junrar's licence forbids making RAR files, which MoFile does not do. |
 | 2026-12-31 | Media3 ExoPlayer for video and audio, Android's PdfRenderer for PDF | ExoPlayer opens more formats than the system player and stays offline: its network-state permission is removed from the manifest. |

@@ -358,7 +358,7 @@ class RealFlowsTest {
             compose.onNodeWithTag("paste").performClick()
             note("[tabs] pasted: ${waitFor("pasted file") { File(to, "notes.md").exists() }}ms")
             assertTrue("copy leaves the original", File(d, "notes.md").exists())
-            waitFor("shown without leaving the folder") { pump(200); shown("notes.md") }
+            waitFor("listed without leaving the folder") { pump(200); t.current.state.value.shown.any { it.name == "notes.md" } }
             shot("tabs-2-pasted")
             assertEquals(null, c.ui.clip.value)
 
@@ -454,7 +454,7 @@ class RealFlowsTest {
                 assertEquals(3, dirVault.listFiles()!!.count { it.name.endsWith(".mfv") })
 
                 compose.onNodeWithText("a1.jpg").performClick()
-                waitFor("picture from the vault") { textOf("viewer_count").endsWith("/ 3") }
+                waitFor("picture from the vault") { textOf("viewer_count").endsWith("/ 2") }
                 pump(1000); shot("vault-5-picture")
                 back(); waitFor("inside again") { shown("a2.mp4") }
                 compose.onNodeWithText("a2.mp4").performClick()

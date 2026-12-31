@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0-beta4, build 6 — 2026-12-31 (beta, not stable)
+- **Vault:** move files and whole folders into an encrypted vault (AES-256-GCM, password through Argon2id, names hidden too). Every file is read back and compared before its original is deleted. Pictures, videos, songs, PDF and text open from inside it without being written to the phone unlocked. Fingerprint, automatic lock, recovery key, no screenshots, growing waits after wrong passwords. In the full edition the vault stays on the phone if MoFile is removed.
+- **Tabs:** up to 10 folders open at once, each with its own history. "Open in new tab" on any folder.
+- **Copy, cut and paste** straight between folders and tabs, with progress on every screen. The review screen only appears when there is something to decide. "Copy to…" and "Move to…" are still in the ⋮ menu.
+- **RAR** (old and new, in parts, with passwords) and **7z** (with passwords) open and extract.
+- The archive size limit of 4 GB is gone; free space is checked instead.
+
 ## 1.0.0-beta3, build 5 — 2026-12-31 (beta, not stable)
 - **Pictures** fill the screen: swipe to the next one in the same list, pinch or double tap to zoom to full sharpness, animated GIF and WebP.
 - **Video player:** seek, 10 seconds back and forward (also by double tap), speed, screen rotation, subtitles from an SRT or VTT file next to the video, and it continues where it stopped while the app stays open.

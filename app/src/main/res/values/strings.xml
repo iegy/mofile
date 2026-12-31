@@ -543,7 +543,7 @@
     <string name="cut">Cut</string>
     <string name="copy_to">Copy to…</string>
     <string name="move_to">Move to…</string>
-    <string name="paste_here">Paste here</string>
+    <string name="paste_here">Paste</string>
     <string name="paste_same_place">These items are already here.</string>
     <string name="paste_incomplete">Some items were not pasted. Operations shows which ones.</string>
     <string name="err_password">Wrong password</string>

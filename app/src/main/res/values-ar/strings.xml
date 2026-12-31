@@ -629,7 +629,7 @@
     <string name="cut">قص</string>
     <string name="copy_to">نسخ إلى…</string>
     <string name="move_to">نقل إلى…</string>
-    <string name="paste_here">لصق هنا</string>
+    <string name="paste_here">لصق</string>
     <string name="paste_same_place">هذه العناصر موجودة هنا بالفعل.</string>
     <string name="paste_incomplete">بعض العناصر لم تُلصق. التفاصيل في شاشة العمليات.</string>
     <string name="err_password">كلمة المرور غير صحيحة</string>

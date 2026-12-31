@@ -1,6 +1,6 @@
 # STATUS
 
-Last updated: 2026-12-31 · version **1.0.0-beta3, build 5** (beta, not stable)
+Last updated: 2026-12-31 · version **1.0.0-beta4, build 6** (beta, not stable)
 
 | Milestone | State | Evidence |
 |---|---|---|

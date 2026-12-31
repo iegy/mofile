@@ -67,5 +67,31 @@ tap "Password again"; adb shell input text "smoketest1"; adb shell input keyeven
 adb shell input swipe 160 500 160 100 300; sleep 1
 tap "Create vault"; sleep 12; alive vault
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -q "Your recovery key" || { echo "the vault was not created"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | sort -u; exit 1; }
+# A finger on the emulator's sensor. Enrolling goes through Android's own screens, so it is skipped when they differ.
+finger() { for i in $(seq ${1:-1}); do adb emu finger touch 1 >/dev/null; sleep 0.4; adb emu finger remove >/dev/null 2>&1 || true; sleep 0.8; done; }
+says() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -q "$1"; }
+adb shell locksettings set-pin 1234 || true
+adb shell am start -a android.settings.FINGERPRINT_ENROLL; sleep 4
+adb shell input text 1234; adb shell input keyevent ENTER; sleep 4
+adb exec-out screencap -p > screens/release/fp-1.png
+for i in 1 2 3 4 5 6; do tap "I agree" || tap "More" || tap "Next" || tap "Start" || tap "MORE" || true; done
+adb exec-out screencap -p > screens/release/fp-2.png
+finger 12; sleep 2; adb exec-out screencap -p > screens/release/fp-3.png; tap "Done" || true
+enrolled=$(adb shell dumpsys fingerprint | grep -o '"count":[0-9]*' | head -1); echo "fingers: $enrolled"
+if [ "$enrolled" != '"count":0' ] && [ -n "$enrolled" ]; then
+  adb shell am start -S -W -n $pkg/.MainActivity --es route vault; sleep 5
+  tap "Password"; adb shell input text "smoketest1"; adb shell input keyevent ENTER; sleep 8
+  says "The vault is empty" || { echo "the password did not open the vault"; exit 1; }
+  b=$(adb shell cat /sdcard/ui.xml | grep -o 'content-desc="More"[^>]*bounds="[^"]*"' | grep -o 'bounds=.*' | grep -o '[0-9]*' | tr '\n' ' '); set -- $b
+  adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 2
+  tap "Turn on fingerprint"; sleep 1; finger 1; sleep 3
+  adb shell am start -S -W -n $pkg/.MainActivity --es route vault; sleep 5
+  says "The vault is empty" && { echo "the vault opened by itself"; exit 1; }
+  adb exec-out screencap -p > screens/release/fp-4.png
+  finger 1; sleep 4
+  says "The vault is empty" || { echo "the fingerprint did not open the vault"; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | sort -u; exit 1; }
+  echo "fingerprint opened the vault"
+fi
+adb shell locksettings clear --old 1234 || true
 if adb logcat -d -b crash | grep -q $pkg; then adb logcat -d -b crash | tail -60; exit 1; fi
 echo "release smoke test passed"
