@@ -55,7 +55,8 @@ class Fingerprint(private val app: Context, private val sp: SharedPreferences) {
 
     /** Stores [key] behind the finger, and wipes the copy it was given. */
     fun turnOn(activity: Activity, vaultId: String, key: ByteArray, done: (Result) -> Unit) {
-        val cipher = if (Build.VERSION.SDK_INT < 28) null else runCatching { Cipher.getInstance(MODE).apply { init(Cipher.ENCRYPT_MODE, newKey()) } }.getOrNull()
+        if (Build.VERSION.SDK_INT < 28) { key.fill(0); done(Result.FAILED); return }
+        val cipher = runCatching { Cipher.getInstance(MODE).apply { init(Cipher.ENCRYPT_MODE, newKey()) } }.getOrNull()
         if (cipher == null) { key.fill(0); done(Result.FAILED); return }
         ask(activity, R.string.fp_turn_on, cipher) { c, r ->
             val sealed = if (c == null) null else runCatching { c.doFinal(key) }.getOrNull()
