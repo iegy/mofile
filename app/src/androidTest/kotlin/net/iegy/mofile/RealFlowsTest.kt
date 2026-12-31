@@ -245,6 +245,8 @@ class RealFlowsTest {
         note("[big] gfxinfo:\n" + summary.joinToString("\n"))
     }
 
+    /** The compose rule owns the clock: delays and animations in the app stand still unless the test moves it. */
+    private fun pump(ms: Long) { repeat((ms / 100).toInt()) { compose.mainClock.advanceTimeBy(100); Thread.sleep(100) }; compose.waitForIdle() }
     private fun count(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().size
     private fun textOf(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().firstOrNull()
         ?.config?.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString("") { it.text } ?: ""
@@ -279,37 +281,37 @@ class RealFlowsTest {
             waitFor("first picture") { textOf("viewer_count") == "1 / 3" }
             shot("viewer-1-picture")
             compose.onNodeWithTag("viewer_pager").performTouchInput { doubleClick(center) }
-            Thread.sleep(1200); shot("viewer-2-zoomed")
+            pump(1200); shot("viewer-2-zoomed")
             // Zoomed in, a drag moves the picture and does not turn the page.
             compose.onNodeWithTag("viewer_pager").performTouchInput { swipe(center, center - androidx.compose.ui.geometry.Offset(60f, 0f)) }
             compose.waitForIdle(); assertEquals("1 / 3", textOf("viewer_count"))
             compose.onNodeWithTag("viewer_pager").performTouchInput { doubleClick(center) }
-            Thread.sleep(1200)
+            pump(1200)
             swipeNext(); waitFor("second picture") { textOf("viewer_count") == "2 / 3" }
             swipeNext(); waitFor("video page") { count("viewer_play") == 1 }
             assertEquals("a video reached by swiping waits", 0, count("player_time"))
             compose.onNodeWithTag("viewer_play").performClick()
-            note("[viewer] video moving: ${waitFor("video plays") { textOf("player_time") >= "0:01" }}ms")
-            waitFor("subtitles") { compose.onAllNodesWithText("ترجمة عربية").fetchSemanticsNodes().isNotEmpty() }
+            note("[viewer] video moving: ${waitFor("video plays") { pump(300); textOf("player_time") >= "0:01" }}ms")
+            waitFor("subtitles") { pump(200); compose.onAllNodesWithText("ترجمة عربية").fetchSemanticsNodes().isNotEmpty() }
             shot("viewer-3-video")
             back(); waitFor("back in the list") { count("viewer_pager") == 0 }
 
             open("a2.jpg"); waitFor("picture to delete") { textOf("viewer_count") == "2 / 3" }
             compose.onNodeWithTag("viewer_trash").performClick()
             waitFor("in the trash") { !File(m, "a2.jpg").exists() }
-            waitFor("one fewer") { textOf("viewer_count").endsWith("/ 2") }
+            waitFor("one fewer") { pump(200); textOf("viewer_count").endsWith("/ 2") }
             shot("viewer-4-trash")
             back(); waitFor("back again") { count("viewer_pager") == 0 }
 
-            open("song.m4a"); note("[viewer] song moving: ${waitFor("song plays") { textOf("player_time") >= "0:01" }}ms")
+            open("song.m4a"); note("[viewer] song moving: ${waitFor("song plays") { pump(300); textOf("player_time") >= "0:01" }}ms")
             shot("viewer-5-song"); back()
 
             open("book.pdf"); waitFor("pdf") { compose.onAllNodesWithText("1 / 5").fetchSemanticsNodes().isNotEmpty() }
-            Thread.sleep(800); shot("viewer-6-pdf")
+            pump(800); shot("viewer-6-pdf")
             compose.onNodeWithTag("pdf").performTouchInput { swipeUp() }
-            waitFor("later page") { compose.onAllNodesWithText("1 / 5").fetchSemanticsNodes().isEmpty() }
+            waitFor("later page") { pump(200); compose.onAllNodesWithText("1 / 5").fetchSemanticsNodes().isEmpty() }
             compose.onNodeWithTag("pdf").performTouchInput { doubleClick(center) }
-            Thread.sleep(1200); shot("viewer-7-pdf-zoomed"); back()
+            pump(1200); shot("viewer-7-pdf-zoomed"); back()
 
             open("broken.pdf"); waitFor("says it can't") { compose.onAllNodesWithText(app.getString(R.string.pdf_cant_open)).fetchSemanticsNodes().isNotEmpty() }
             shot("viewer-8-broken"); back()

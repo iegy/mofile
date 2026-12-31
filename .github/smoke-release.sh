@@ -44,5 +44,11 @@ tap "Images"; sleep 2; adb exec-out screencap -p > screens/release/category.png;
 tap "smoke.png"; sleep 2; adb exec-out screencap -p > screens/release/viewer.png; alive viewer
 adb shell input keyevent BACK; sleep 3; adb exec-out screencap -p > screens/release/back.png
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -q "smoke.png" || { echo "going back lost the search"; exit 1; }
+# The player is the part shrinking could break: play a real clip in the build people get.
+adb push app/src/androidTest/assets/clip.mp4 /sdcard/Download/clip.mp4
+adb shell am start -S -W -n $pkg/.MainActivity; sleep 6
+tap "Videos"; sleep 3; adb exec-out screencap -p > screens/release/videos.png
+tap "clip.mp4"; adb exec-out screencap -p > screens/release/video.png; alive video
+adb logcat -d | grep -E "ExoPlayerImplInternal: Playback error" && { echo "the clip did not play"; exit 1; }
 if adb logcat -d -b crash | grep -q $pkg; then adb logcat -d -b crash | tail -60; exit 1; fi
 echo "release smoke test passed"

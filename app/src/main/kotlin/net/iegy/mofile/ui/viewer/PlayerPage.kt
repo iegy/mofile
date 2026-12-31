@@ -125,7 +125,7 @@ fun PlayerPage(
                 prepare()
             }
     }
-    var playing by remember(key) { mutableStateOf(autoplay) }
+    var playing by remember(key) { mutableStateOf(false) }
     var shown by remember(key) { mutableStateOf(false) }
     var ratio by remember(key) { mutableFloatStateOf(0f) }
     var position by remember(key) { mutableLongStateOf(0L) }
