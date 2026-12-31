@@ -74,7 +74,7 @@ adb shell locksettings set-pin 1234 || true
 adb shell am start -a android.settings.FINGERPRINT_ENROLL; sleep 4
 adb shell input text 1234; adb shell input keyevent ENTER; sleep 4
 adb exec-out screencap -p > screens/release/fp-1.png
-for i in 1 2 3 4 5 6; do tap "I agree" || tap "More" || tap "Next" || tap "Start" || tap "MORE" || true; done
+for i in 1 2 3 4 5 6; do tap "I AGREE" || tap "I agree" || tap "More" || tap "Next" || tap "Start" || tap "MORE" || true; done
 adb exec-out screencap -p > screens/release/fp-2.png
 finger 12; sleep 2; adb exec-out screencap -p > screens/release/fp-3.png; tap "Done" || true
 enrolled=$(adb shell dumpsys fingerprint | grep -o '"count":[0-9]*' | head -1); echo "fingers: $enrolled"

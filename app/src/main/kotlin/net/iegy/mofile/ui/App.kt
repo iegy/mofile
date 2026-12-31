@@ -175,8 +175,10 @@ fun MoFileRoot(c: AppContainer, startRoute: String?, onStartRouteConsumed: () ->
         // Nested screens own their action bars. The outer scaffold cannot measure them.
         val hasActions = selecting || route == Routes.LARGE || route == Routes.ZIP || route == Routes.BASKET ||
             route == Routes.RENAME || route == Routes.DEST || route == Routes.VAULT
+        // A message must never cover the Paste button.
+        val pasting = c.ui.clip.collectAsState().value != null && route == Routes.BROWSE
         Scaffold(
-            snackbarHost = { SnackbarHost(snack, Modifier.padding(bottom = if (hasActions) 88.dp else 0.dp)) },
+            snackbarHost = { SnackbarHost(snack, Modifier.padding(bottom = if (hasActions) 88.dp else if (pasting) 64.dp else 0.dp)) },
             bottomBar = {
                 Column {
                 ArchiveBar()

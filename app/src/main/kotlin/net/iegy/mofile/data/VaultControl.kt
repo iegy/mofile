@@ -99,6 +99,7 @@ class VaultControl(private val app: Application, private val c: AppContainer, pr
 
     @Synchronized fun lock() {
         leaving?.cancel(); leaving = null
+        lentUntil = 0
         ShareProvider.revokeVault()
         uris.clear()
         vault.lock()

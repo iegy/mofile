@@ -77,6 +77,7 @@ class RealFlowsTest {
         assumeTrue("full flavor only: needs the internal storage source", BuildConfig.FULL_ACCESS)
         DeviceSupport.grantNotifications()
         DeviceSupport.grantAllFiles()
+        c.ui.clip.value = null
         c.settings.update { it.copy(accessChoiceMade = true, twoPane = true, language = AppLanguage.ENGLISH) }
         if (Build.VERSION.SDK_INT >= 33) inst.runOnMainSync {
             app.getSystemService(LocaleManager::class.java).applicationLocales = LocaleList.forLanguageTags("en")
