@@ -100,7 +100,7 @@ data class OperationEntity(
 
 @Entity(
     tableName = "operation_items",
-    indices = [Index("opId"), Index(value = ["opId", "position"])],
+    indices = [Index("opId"), Index(value = ["opId", "position"]), Index("parentItemId")],
 )
 data class OperationItemEntity(
     @PrimaryKey val id: String,

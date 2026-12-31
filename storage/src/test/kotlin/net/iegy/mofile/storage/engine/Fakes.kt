@@ -38,6 +38,7 @@ class FakeOps : OperationDao {
     override fun observeItems(opId: String): Flow<List<OperationItemEntity>> = tick.map { itemsSorted(opId) }
     private fun itemsSorted(opId: String) = itemsMap.values.filter { it.opId == opId }.sortedWith(compareBy({ it.position }))
     override suspend fun items(opId: String) = itemsSorted(opId)
+    override suspend fun children(parentId: String) = itemsMap.values.filter { it.parentItemId == parentId }.sortedBy { it.position }
     override suspend fun item(id: String) = itemsMap[id]
     override suspend fun insertOp(op: OperationEntity) { opsMap[op.id] = op; bump() }
     override suspend fun insertItems(items: List<OperationItemEntity>) { items.forEach { itemsMap[it.id] = it }; bump() }
@@ -69,6 +70,17 @@ open class FaultyBackend(val inner: StorageBackend) : StorageBackend by inner {
     var free: Long? = null
     var freeOverride = false
     var renameUnsupported = false
+    var syncResult: StorageResult<Unit>? = null
+    val calls = ArrayList<String>()
+    var lists = 0
+    /** Runs just before a rename, to play a competing app. */
+    var beforeRename: ((String) -> Unit)? = null
+    /** Runs when a file is opened for reading (used to hold a copy in the middle). */
+    var onRead: (() -> Unit)? = null
+
+    override fun list(dir: NodeRef): StorageResult<List<Entry>> { lists++; return inner.list(dir) }
+    override fun sync(ref: NodeRef): StorageResult<Unit> { calls += "sync"; return syncResult ?: inner.sync(ref) }
+    override fun delete(ref: NodeRef): StorageResult<Unit> { calls += "delete"; return inner.delete(ref) }
 
     override fun openWrite(ref: NodeRef): StorageResult<OutputStream> {
         val r = inner.openWrite(ref)
@@ -85,6 +97,7 @@ open class FaultyBackend(val inner: StorageBackend) : StorageBackend by inner {
     }
 
     override fun openRead(ref: NodeRef): StorageResult<InputStream> {
+        onRead?.invoke()
         val r = inner.openRead(ref)
         val f = mutateSourceOnRead
         if (r !is StorageResult.Ok || f == null || File(ref.id).absolutePath != f.absolutePath) return r
@@ -99,8 +112,11 @@ open class FaultyBackend(val inner: StorageBackend) : StorageBackend by inner {
 
     override fun freeSpace(ref: NodeRef): Long? = if (freeOverride) free else inner.freeSpace(ref)
 
-    override fun rename(ref: NodeRef, newName: String): StorageResult<Entry> =
-        if (renameUnsupported) StorageResult.Unsupported("rename") else inner.rename(ref, newName)
+    override fun rename(ref: NodeRef, newName: String): StorageResult<Entry> {
+        if (renameUnsupported) return StorageResult.Unsupported("rename")
+        beforeRename?.let { beforeRename = null; it(newName) }
+        return inner.rename(ref, newName)
+    }
 }
 
 class TestSources(val roots: Map<String, File>) : SourceAccess {

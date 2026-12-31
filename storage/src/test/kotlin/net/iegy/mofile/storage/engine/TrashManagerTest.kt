@@ -144,4 +144,51 @@ class TrashManagerTest {
         assertEquals(TrashOutcome.FAILED, tm.trash(listOf(srcs.ref("a", f))).single().outcome)
         assertTrue(f.exists())
     }
+
+    /** The app died after the file reached the trash folder and before that was written down. */
+    private suspend fun dieAfterMove(f: File, renamed: Boolean): String {
+        val id = tm.trash(listOf(srcs.ref("a", f))).single().recordId!!
+        val stored = File(trashDir, TrashManager.trashedName(id, f.name))
+        if (!renamed) assertTrue(stored.renameTo(File(trashDir, f.name)))
+        File(trashDir, id + TrashManager.SIDECAR_SUFFIX).delete()
+        dao.map[id] = dao.map[id]!!.copy(trashedKey = "", state = "MOVING")
+        return id
+    }
+
+    @Test fun fileCaughtMidMoveByACrashShowsUpInTheTrashAndRestores() = runBlocking {
+        for (renamed in listOf(true, false)) {
+            val f = file(File(a, "Docs/letter$renamed.txt"), "dear")
+            val id = dieAfterMove(f, renamed)
+            tm.reconcile()
+            assertEquals("TRASHED", dao.map[id]!!.state)
+            assertTrue(File(trashDir, id + TrashManager.SIDECAR_SUFFIX).exists())
+            assertEquals(RestoreOutcome.RESTORED, tm.restore(id).outcome)
+            assertEquals("dear", f.readText())
+        }
+    }
+
+    @Test fun filesLostByOlderBuildsAreFoundAgain() = runBlocking {
+        val f = file(File(a, "old.txt"), "o")
+        val id = dieAfterMove(f, renamed = true)
+        dao.map[id] = dao.map[id]!!.copy(state = "MISSING")
+        tm.reconcile()
+        assertEquals("TRASHED", dao.map[id]!!.state)
+    }
+
+    @Test fun crashBeforeTheMoveLeavesTheFileWhereItWas() = runBlocking {
+        val f = file(File(a, "stay.txt"), "s")
+        val other = tm.trash(listOf(srcs.ref("a", file(File(a, "sub/stay.txt"), "another")))).single().recordId!!
+        dao.map["deadbeef-1"] = dao.map[other]!!.copy(id = "deadbeef-1", trashedKey = "", state = "MOVING", originalName = "stay.txt")
+        tm.reconcile()
+        assertEquals("ABANDONED", dao.map["deadbeef-1"]!!.state)
+        assertEquals("TRASHED", dao.map[other]!!.state)
+        assertEquals("s", f.readText())
+    }
+
+    @Test fun deleteForeverWorksWhenTheTrashNameWasNeverChanged() = runBlocking {
+        val id = dieAfterMove(file(File(a, "n.txt"), "n"), renamed = false)
+        dao.map[id] = dao.map[id]!!.copy(trashedKey = srcs.ref("a", File(trashDir, "n.txt")).key(), state = "TRASHED")
+        assertEquals(1, tm.deleteForever(listOf(id)))
+        assertFalse(File(trashDir, "n.txt").exists())
+    }
 }

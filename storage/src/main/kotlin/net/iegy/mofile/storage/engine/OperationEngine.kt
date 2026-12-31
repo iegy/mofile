@@ -89,7 +89,9 @@ data class RunResult(val opId: String, val outcome: BatchOutcome, val moved: Lis
  *  - nothing is ever overwritten: conflicts become "keep both" or "skip";
  *  - a non-atomic move deletes the source only after a full SHA-256 re-read of the destination matches and the
  *    source fingerprint is unchanged; otherwise the item ends as COPIED_SOURCE_REMAINS;
- *  - only one write operation runs at a time (global lane) to avoid double execution.
+ *  - only one copy/move runs at a time ([lane]) to avoid double execution. Small actions (trash, rename, new
+ *    folder) have their own lane, so they never wait for a long copy. That is safe because a copy re-checks its
+ *    source before finishing and never replaces a name: a change made meanwhile fails that item, nothing is lost.
  */
 class OperationEngine(
     private val sources: SourceAccess,
@@ -99,9 +101,10 @@ class OperationEngine(
     private val scanLimit: Int = 50_000,
 ) {
     private val lane = Mutex()
+    private val quickLane = Mutex()
 
-    /** Runs [block] in the single write lane shared by every engine that changes files. */
-    suspend fun <T> exclusive(block: suspend () -> T): T = lane.withLock { withContext(Dispatchers.IO) { block() } }
+    /** Runs a small file action, one at a time, without waiting for a running copy or move. */
+    suspend fun <T> exclusive(block: suspend () -> T): T = quickLane.withLock { withContext(Dispatchers.IO) { block() } }
     private val cancelled = ConcurrentHashMap.newKeySet<String>()
     private val _progress = MutableStateFlow<Map<String, LiveProgress>>(emptyMap())
     val progress: StateFlow<Map<String, LiveProgress>> = _progress
@@ -514,13 +517,18 @@ class OperationEngine(
         }
         item = to(item, ItemState.COMMITTING)
         crash("before-commit", item)
-        // Re-check the final name right before committing (a competitor may have appeared).
-        ctx.destNames.remove(destParent.key())
-        val commitName = when (val d2 = decideName(ctx, db, destParent, finalWanted, ConflictPolicy.KEEP_BOTH)) {
-            is NameDecision.Use -> d2.name
-            else -> { deleteOwned(db, temp.ref); return to(item.copy(tempKey = null), ItemState.FAILED, ErrorCode.ALREADY_EXISTS.name, null) }
+        // rename() refuses an existing name, so the folder is listed again only when something else really took the
+        // name meanwhile. Listing it for every file made copying thousands of files take the square of the time.
+        var commitName = finalWanted
+        var renamed = db.rename(temp.ref, commitName)
+        var tries = 0
+        while (renamed is StorageResult.Failure && renamed.code == ErrorCode.ALREADY_EXISTS && tries++ < 5) {
+            ctx.destNames.remove(destParent.key())
+            val next = decideName(ctx, db, destParent, finalWanted, ConflictPolicy.KEEP_BOTH) as? NameDecision.Use ?: break
+            commitName = next.name
+            renamed = db.rename(temp.ref, commitName)
         }
-        val committed: Entry = when (val r = db.rename(temp.ref, commitName)) {
+        val committed: Entry = when (val r = renamed) {
             is StorageResult.Ok -> r.value
             is StorageResult.Failure -> {
                 deleteOwned(db, temp.ref)
@@ -536,6 +544,7 @@ class OperationEngine(
         }
         namesIn(ctx, db, destParent).apply { remove(temp.name.lowercase()); add(committed.name.lowercase()) }
         item = save(item.copy(tempKey = null, finalKey = committed.ref.key(), finalName = committed.name))
+        before.modified?.let { db.setModified(committed.ref, it) } // best effort: a photo keeps its date
         crash("after-commit", item)
 
         if (!ctx.isMove) {
@@ -548,6 +557,13 @@ class OperationEngine(
         val still = (sb.stat(srcRef) as? StorageResult.Ok)?.value
         if (still == null || still.size != before.size || still.modified != before.modified) {
             item = to(item, ItemState.COPIED_SOURCE_REMAINS, ErrorCode.SOURCE_CHANGED.name, null)
+            countFile(ctx, item, done.bytes)
+            return item
+        }
+        // The re-read above can come from memory: make sure the bytes are on the card before the original goes.
+        val flushed = db.sync(committed.ref)
+        if (flushed is StorageResult.Failure) {
+            item = to(item, ItemState.COPIED_SOURCE_REMAINS, flushed.code.name, "sync")
             countFile(ctx, item, done.bytes)
             return item
         }
@@ -700,7 +716,7 @@ class OperationEngine(
         }
 
         // Expand children once (idempotent on resume).
-        var children = ops.items(item.opId).filter { it.parentItemId == item.id }
+        var children = ops.children(item.id)
         if (children.isEmpty()) {
             val list = when (val l = sb.list(srcRef)) {
                 is StorageResult.Ok -> l.value
@@ -723,9 +739,9 @@ class OperationEngine(
             if (ctx.isCancelled()) break
             runItem(ctx, ops.item(c.id) ?: continue, folderRef)
         }
-        val kids = ops.items(item.opId).filter { it.parentItemId == item.id }.map { ItemState.valueOf(it.state) }
+        val kids = ops.children(item.id).map { ItemState.valueOf(it.state) }
         if (ctx.isCancelled() && kids.any { !it.terminal }) {
-            ops.items(item.opId).filter { it.parentItemId == item.id && it.state == ItemState.QUEUED.name }
+            ops.children(item.id).filter { it.state == ItemState.QUEUED.name }
                 .forEach { to(it, ItemState.CANCELLED) }
             return to(item, ItemState.CANCELLED)
         }
@@ -736,6 +752,8 @@ class OperationEngine(
         }
         item = to(item, ItemState.VERIFYING)
         item = to(item, ItemState.COMMITTING)
+        // Last, because every file created inside changes the folder's own date.
+        (sb.stat(srcRef) as? StorageResult.Ok)?.value?.modified?.let { db.setModified(folderRef, it) }
         if (!ctx.isMove) return to(item, ItemState.DONE)
         item = to(item, ItemState.SOURCE_DELETE_PENDING)
         // Remove the source folder only when it is verifiably empty and still the same folder.

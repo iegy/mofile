@@ -14,6 +14,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.channels.FileChannel
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -133,6 +134,22 @@ class LocalBackend(private val sourceId: String, rootPath: String) : StorageBack
         val f = checkScope(ref) ?: return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED, "outside source")
         if (!f.isFile) return@guard StorageResult.Failure(ErrorCode.NOT_FOUND)
         StorageResult.Ok(FileOutputStream(f, false))
+    }
+
+    override fun openChannel(ref: NodeRef): StorageResult<FileChannel> = guard {
+        val f = checkScope(ref) ?: return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED, "outside source")
+        StorageResult.Ok(FileInputStream(f).channel)
+    }
+
+    override fun sync(ref: NodeRef): StorageResult<Unit> = guard {
+        val f = checkScope(ref) ?: return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED, "outside source")
+        FileOutputStream(f, true).use { it.fd.sync() } // append mode: opens without touching the content
+        StorageResult.Ok(Unit)
+    }
+
+    override fun setModified(ref: NodeRef, millis: Long): StorageResult<Unit> = guard {
+        val f = checkScope(ref) ?: return@guard StorageResult.Failure(ErrorCode.ACCESS_DENIED, "outside source")
+        if (f.setLastModified(millis)) StorageResult.Ok(Unit) else StorageResult.Failure(ErrorCode.IO, "set date")
     }
 
     override fun rename(ref: NodeRef, newName: String): StorageResult<Entry> = guard {

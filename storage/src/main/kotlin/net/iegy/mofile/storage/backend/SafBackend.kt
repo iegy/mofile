@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.database.Cursor
 import android.net.Uri
 import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.DocumentsContract.Root
@@ -16,6 +17,8 @@ import net.iegy.mofile.core.model.NodeRef
 import java.io.FileNotFoundException
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.SyncFailedException
+import java.nio.channels.FileChannel
 
 /**
  * Storage Access Framework backend for one persisted tree grant.
@@ -127,6 +130,23 @@ class SafBackend(
         val s = resolver.openOutputStream(docUri(ref.id), "w")
             ?: return@guard StorageResult.Failure(ErrorCode.UNAVAILABLE, "null stream")
         StorageResult.Ok(s)
+    }
+
+    override fun openChannel(ref: NodeRef): StorageResult<FileChannel> = guard {
+        val pfd = resolver.openFileDescriptor(docUri(ref.id), "r")
+            ?: return@guard StorageResult.Failure(ErrorCode.UNAVAILABLE, "null descriptor")
+        StorageResult.Ok(ParcelFileDescriptor.AutoCloseInputStream(pfd).channel)
+    }
+
+    override fun sync(ref: NodeRef): StorageResult<Unit> = guard {
+        val pfd = resolver.openFileDescriptor(docUri(ref.id), "rw") ?: return@guard StorageResult.Unsupported("sync")
+        pfd.use {
+            // A provider that hands out a pipe (cloud storage) has nothing to flush here.
+            try { it.fileDescriptor.sync() } catch (e: SyncFailedException) {
+                return@guard if (it.statSize < 0) StorageResult.Unsupported("sync") else StorageResult.Failure(ErrorCode.IO, "sync")
+            }
+        }
+        StorageResult.Ok(Unit)
     }
 
     override fun rename(ref: NodeRef, newName: String): StorageResult<Entry> = guard {

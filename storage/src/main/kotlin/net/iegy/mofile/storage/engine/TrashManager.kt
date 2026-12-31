@@ -184,9 +184,10 @@ class TrashManager(
             val ref = NodeRef.fromKey(rec.trashedKey) ?: continue
             val p = granted(ref) ?: continue
             val e = (p.second.stat(ref) as? StorageResult.Ok)?.value
-            // Only delete what is still inside MoFile trash under the name we gave it.
+            // Only delete what is still inside MoFile trash, or still has the name we gave it when the parent is unknown.
             if (e == null) { trash.setState(id, STATE_MISSING); continue }
-            if (!e.name.startsWith(id.take(8))) continue
+            val inTrash = p.second.ancestors(ref)?.getOrNull(1)?.let { (p.second.stat(it) as? StorageResult.Ok)?.value?.name } == TRASH_DIR
+            if (!inTrash && !e.name.startsWith(id.take(8))) { logged += Triple(rec.trashedKey, rec.originalName, ItemState.FAILED); continue }
             if (p.second.delete(ref) is StorageResult.Ok) {
                 trash.setState(id, STATE_DELETED)
                 deleteSidecar(p.second, p.first.rootRef, id)
@@ -217,10 +218,36 @@ class TrashManager(
         out
     }
 
+    /**
+     * The app died between moving a file into the trash folder and writing down where it went. The folder is hidden
+     * from browsing, so without this the file would be gone for the person. Looks for it under both names it can have.
+     */
+    private suspend fun rescue(r: TrashRecordEntity, claimed: Set<String>) {
+        val s = sources.source(r.sourceId) ?: return
+        if (sources.accessOf(s) != AccessState.GRANTED) return // try again when the place is back
+        val b = sources.backendFor(s)
+        val dir = when (val d = b.findChild(s.rootRef, TRASH_DIR)) {
+            is StorageResult.Ok -> d.value
+            else -> return
+        }
+        val entries = if (dir == null) emptyList() else (b.list(dir.ref) as? StorageResult.Ok)?.value ?: return
+        val stored = trashedName(r.id, r.originalName)
+        var found = entries.firstOrNull { it.name == stored }
+            ?: entries.firstOrNull { it.name == r.originalName && it.isDirectory == r.isDir && it.ref.key() !in claimed }
+        if (dir == null || found == null) { trash.setState(r.id, STATE_ABANDONED); return } // it never left its folder
+        if (found.name != stored) (b.rename(found.ref, stored) as? StorageResult.Ok)?.value?.let { found = it }
+        val rec = r.copy(trashedKey = found!!.ref.key(), state = STATE_TRASHED)
+        trash.upsert(rec)
+        writeSidecar(b, dir.ref, rec, found!!.name)
+    }
+
     /** Marks records whose item vanished; finishes records left mid-move by a crash. */
     suspend fun reconcile() = engine.exclusive {
         val all = trash.all()
+        val claimed = all.mapNotNull { it.trashedKey.ifEmpty { null } }.toSet()
         for (r in all) {
+            // An empty key means "moving" was the last thing written. Builds 1 to 3 marked these MISSING.
+            if (r.trashedKey.isEmpty() && (r.state == STATE_MOVING || r.state == STATE_MISSING)) { rescue(r, claimed); continue }
             when (r.state) {
                 STATE_TRASHED, STATE_RESTORING -> {
                     val ref = NodeRef.fromKey(r.trashedKey)
@@ -228,7 +255,6 @@ class TrashManager(
                     if (p.second.stat(ref) !is StorageResult.Ok) trash.setState(r.id, STATE_MISSING)
                     else if (r.state == STATE_RESTORING) trash.setState(r.id, STATE_TRASHED)
                 }
-                STATE_MOVING -> trash.setState(r.id, STATE_MISSING) // unknown outcome: user can check the original folder
             }
         }
     }

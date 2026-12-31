@@ -4,6 +4,7 @@ import net.iegy.mofile.core.model.Entry
 import net.iegy.mofile.core.model.NodeRef
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.channels.FileChannel
 
 enum class ErrorCode {
     NOT_FOUND, ACCESS_DENIED, NO_SPACE, ALREADY_EXISTS, IO, INVALID_NAME, CANCELLED,
@@ -38,6 +39,12 @@ interface StorageBackend {
     fun createExclusive(parent: NodeRef, name: String, mime: String?, directory: Boolean, assumeAbsent: Boolean = false): StorageResult<Entry>
     /** Opens a freshly created (empty) document for writing. Never truncates an existing user file implicitly. */
     fun openWrite(ref: NodeRef): StorageResult<OutputStream>
+    /** Forces written bytes onto the storage itself. Unsupported when the provider offers no way to do it. */
+    fun sync(ref: NodeRef): StorageResult<Unit> = StorageResult.Unsupported("sync")
+    /** Sets the modified date. Unsupported for document providers, which have no such call. */
+    fun setModified(ref: NodeRef, millis: Long): StorageResult<Unit> = StorageResult.Unsupported("setModified")
+    /** Random-access read (to jump to the end of an archive). Unsupported when the provider only streams. */
+    fun openChannel(ref: NodeRef): StorageResult<FileChannel> = StorageResult.Unsupported("openChannel")
     fun rename(ref: NodeRef, newName: String): StorageResult<Entry>
     /** Atomic move within the same source when semantics are known; otherwise Unsupported. */
     fun move(ref: NodeRef, newParent: NodeRef): StorageResult<Entry>

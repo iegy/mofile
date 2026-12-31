@@ -145,6 +145,9 @@ interface OperationDao {
     @Query("SELECT * FROM operation_items WHERE opId = :opId ORDER BY position")
     suspend fun items(opId: String): List<OperationItemEntity>
 
+    @Query("SELECT * FROM operation_items WHERE parentItemId = :parentId ORDER BY position")
+    suspend fun children(parentId: String): List<OperationItemEntity>
+
     @Query("SELECT * FROM operation_items WHERE id = :id")
     suspend fun item(id: String): OperationItemEntity?
 

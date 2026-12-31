@@ -1,5 +1,6 @@
 package net.iegy.mofile.storage.engine
 
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import net.iegy.mofile.core.ops.BatchOutcome
 import net.iegy.mofile.core.ops.ConflictPolicy
@@ -16,6 +17,7 @@ import java.io.File
 import java.nio.file.Files
 import java.security.MessageDigest
 
+@OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
 class OperationEngineTest {
     private lateinit var base: File
     private lateinit var a: File
@@ -278,5 +280,72 @@ class OperationEngineTest {
         assertEquals(ItemProblem.ACCESS_DENIED, report.items.single().problem)
         assertEquals(BatchOutcome.FAILED, res.outcome)
         assertTrue(d.list()!!.isEmpty())
+    }
+
+    // ---- build 4
+
+    private val old = 1_600_000_000_000L
+
+    @Test fun copyAndMoveKeepTheModifiedDate() {
+        val f = write(File(a, "photo.jpg"), 5000); f.setLastModified(old)
+        val g = write(File(a, "trip/video.mp4"), 5000); g.setLastModified(old + 60_000)
+        g.parentFile.setLastModified(old + 120_000)
+        copy(OpKind.COPY, listOf("a" to f, "a" to g.parentFile), "b", b)
+        assertEquals(old, File(b, "photo.jpg").lastModified())
+        assertEquals(old + 60_000, File(b, "trip/video.mp4").lastModified())
+        assertEquals(old + 120_000, File(b, "trip").lastModified())
+        copy(OpKind.MOVE, listOf("a" to f), "c", c)
+        assertEquals(old, File(c, "photo.jpg").lastModified())
+        assertFalse(f.exists())
+    }
+
+    @Test fun moveFlushesTheCopyBeforeDeletingTheOriginal() {
+        val f = write(File(a, "x.bin"), 9000)
+        copy(OpKind.MOVE, listOf("a" to f), "b", b)
+        assertTrue("sync" in srcs.backend("b").calls)
+        assertFalse(f.exists())
+    }
+
+    @Test fun moveKeepsTheOriginalWhenTheCopyCannotBeFlushed() {
+        val f = write(File(a, "x.bin"), 9000)
+        srcs.backend("b").syncResult = net.iegy.mofile.core.backend.StorageResult.Failure(net.iegy.mofile.core.backend.ErrorCode.IO)
+        copy(OpKind.MOVE, listOf("a" to f), "b", b)
+        assertTrue(f.exists())
+        assertEquals(ItemState.COPIED_SOURCE_REMAINS.name, dao.itemsMap.values.single().state)
+        assertEquals(sha(f), sha(File(b, "x.bin")))
+    }
+
+    @Test fun copyingManyFilesDoesNotListTheDestinationForEachOne() {
+        val files = (1..300).map { "a" to write(File(a, "IMG_$it.jpg"), 20, it) }
+        val (_, res) = copy(OpKind.COPY, files, "b", b)
+        assertEquals(BatchOutcome.DONE, res.outcome)
+        assertEquals(300, b.list()!!.size)
+        assertTrue("listed ${srcs.backend("b").lists} times", srcs.backend("b").lists <= 3)
+    }
+
+    @Test fun fileAppearingAtTheLastMomentIsNeverReplaced() {
+        val f = write(File(a, "x.txt"), 100, 1)
+        srcs.backend("b").beforeRename = { n -> File(b, n).writeText("someone else") }
+        val (_, res) = copy(OpKind.COPY, listOf("a" to f), "b", b)
+        assertEquals(BatchOutcome.DONE, res.outcome)
+        assertEquals("someone else", File(b, "x.txt").readText())
+        assertEquals(sha(f), sha(File(b, "x (1).txt")))
+        assertTrue(noTemps(b))
+    }
+
+    @Test fun smallActionsDoNotWaitForALongCopy() = runBlocking {
+        val f = write(File(a, "big.bin"), 9000)
+        val hold = java.util.concurrent.CountDownLatch(1)
+        val started = java.util.concurrent.CountDownLatch(1)
+        srcs.backend("a").onRead = { started.countDown(); hold.await() }
+        val report = engine.preflight(OpKind.COPY, listOf(srcs.ref("a", f)), srcs.ref("b", b))
+        val id = engine.enqueue(report, ConflictPolicy.KEEP_BOTH)
+        val job = kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) { engine.run(id) }
+        started.await()
+        try {
+            assertEquals("done", kotlinx.coroutines.withTimeoutOrNull(3000) { engine.exclusive { "done" } })
+        } finally { hold.countDown() }
+        job.join()
+        assertTrue(File(b, "big.bin").exists())
     }
 }
