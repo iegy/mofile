@@ -256,18 +256,19 @@ class RealFlowsTest {
     @Test fun viewer_showsEveryKind() {
         val (d, ref) = seed()
         val m = File(d, "Media").apply { mkdirs() }
+        // Everything that gets tapped sorts first, above the bottom bar of this small screen.
         pic(File(m, "a1.jpg"), Color.RED); pic(File(m, "a2.jpg"), Color.BLUE)
-        for (n in listOf("clip.mp4", "song.m4a")) inst.context.assets.open(n).use { i -> File(m, if (n == "clip.mp4") "b1.mp4" else n).outputStream().use { i.copyTo(it) } }
+        for (n in listOf("clip.mp4", "song.m4a")) inst.context.assets.open(n).use { i -> File(m, if (n == "clip.mp4") "b1.mp4" else "a3.m4a").outputStream().use { i.copyTo(it) } }
         File(m, "b1.ar.srt").writeText("1\n00:00:00,000 --> 00:00:30,000\nترجمة عربية\n")
-        File(m, "old.txt").writeBytes("نص عربي قديم من ويندوز".toByteArray(java.nio.charset.Charset.forName("windows-1256")))
+        File(m, "a4.txt").writeBytes("نص عربي قديم من ويندوز".toByteArray(java.nio.charset.Charset.forName("windows-1256")))
         android.graphics.pdf.PdfDocument().run {
             repeat(5) { i ->
                 val p = startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, i + 1).create())
                 p.canvas.drawText("Page ${i + 1}", 80f, 120f, android.graphics.Paint().apply { textSize = 48f }); finishPage(p)
             }
-            File(m, "book.pdf").outputStream().use { writeTo(it) }; close()
+            File(m, "a6.pdf").outputStream().use { writeTo(it) }; close()
         }
-        File(m, "broken.pdf").writeText("not a pdf")
+        File(m, "a5.pdf").writeText("not a pdf")
         launch().use { sc ->
             val vm = pane(sc, 0)
             fun open(name: String) {
@@ -303,20 +304,20 @@ class RealFlowsTest {
             shot("viewer-4-trash")
             back(); waitFor("back again") { count("viewer_pager") == 0 }
 
-            open("song.m4a"); note("[viewer] song moving: ${waitFor("song plays") { pump(300); textOf("player_time") >= "0:01" }}ms")
+            open("a3.m4a"); note("[viewer] song moving: ${waitFor("song plays") { pump(300); textOf("player_time") >= "0:01" }}ms")
             shot("viewer-5-song"); back()
 
-            open("book.pdf"); waitFor("pdf") { compose.onAllNodesWithText("1 / 5").fetchSemanticsNodes().isNotEmpty() }
+            open("a6.pdf"); waitFor("pdf") { compose.onAllNodesWithText("1 / 5").fetchSemanticsNodes().isNotEmpty() }
             pump(800); shot("viewer-6-pdf")
             compose.onNodeWithTag("pdf").performTouchInput { swipeUp() }
             waitFor("later page") { pump(200); compose.onAllNodesWithText("1 / 5").fetchSemanticsNodes().isEmpty() }
             compose.onNodeWithTag("pdf").performTouchInput { doubleClick(center) }
             pump(1200); shot("viewer-7-pdf-zoomed"); back()
 
-            open("broken.pdf"); waitFor("says it can't") { compose.onAllNodesWithText(app.getString(R.string.pdf_cant_open)).fetchSemanticsNodes().isNotEmpty() }
+            open("a5.pdf"); waitFor("says it can't") { compose.onAllNodesWithText(app.getString(R.string.pdf_cant_open)).fetchSemanticsNodes().isNotEmpty() }
             shot("viewer-8-broken"); back()
 
-            open("old.txt"); waitFor("old Arabic text") { compose.onAllNodesWithText("نص عربي قديم من ويندوز").fetchSemanticsNodes().isNotEmpty() }
+            open("a4.txt"); waitFor("old Arabic text") { compose.onAllNodesWithText("نص عربي قديم من ويندوز").fetchSemanticsNodes().isNotEmpty() }
             shot("viewer-9-text")
         }
     }
